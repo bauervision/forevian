@@ -2,7 +2,13 @@
 "use client";
 
 import * as React from "react";
+import { CheckCircle2, FileText, FileUp, Loader2 } from "lucide-react";
 import { useAliases } from "@/app/providers/AliasesProvider";
+import type { TxRow } from "@/lib/types";
+import type {
+  ParsedCsvTransaction,
+  ParsedStatementResponse,
+} from "@/lib/import/serverParse";
 import { useImportProfile } from "@/lib/import/store";
 import {
   readIndex,
@@ -337,6 +343,19 @@ export default function ImportStatementWizard({
     Record<string, "deposit" | "withdrawal">
   >({});
 
+  // Step 1/2 file upload (PDF / CSV)
+  const fileInputRef = React.useRef<HTMLInputElement | null>(null);
+  const [uploadBusy, setUploadBusy] = React.useState(false);
+  const [uploadErr, setUploadErr] = React.useState<string | null>(null);
+  const [dragActive, setDragActive] = React.useState(false);
+  const [csvRows, setCsvRows] = React.useState<ParsedCsvTransaction[]>([]);
+  const [uploadInfo, setUploadInfo] = React.useState<{
+    fileName: string;
+    kind: "pdf" | "csv";
+    count: number;
+    autoFilled: string[];
+  } | null>(null);
+
   // Step 2
   const [pages, setPages] = React.useState<string[]>([]);
   const [currentDraft, setCurrentDraft] = React.useState<string>("");
@@ -366,6 +385,11 @@ export default function ImportStatementWizard({
     if (!open) return;
     setStep(1);
     setPages([]);
+    setCsvRows([]);
+    setUploadInfo(null);
+    setUploadErr(null);
+    setUploadBusy(false);
+    setDragActive(false);
     setCurrentDraft("");
     setEditingIndex(null);
     setTxs([]);
@@ -539,30 +563,125 @@ export default function ImportStatementWizard({
     setEditingIndex(null);
   }
 
-  async function runParsing(explicitPages?: string[]) {
+  async function handleUploadFile(file: File | null | undefined) {
+    if (!file) return;
+    setUploadBusy(true);
+    setUploadErr(null);
+    try {
+      const form = new FormData();
+      form.append("file", file);
+      const res = await fetch("/api/import/parse-statement", {
+        method: "POST",
+        body: form,
+      });
+      const json = (await res.json()) as
+        | ({ ok: true; fileName: string } & ParsedStatementResponse)
+        | { error?: string };
+
+      if (!res.ok || !("ok" in json) || !json.ok) {
+        const msg =
+          "error" in json && json.error
+            ? json.error
+            : "Could not parse the uploaded file.";
+        throw new Error(msg);
+      }
+
+      const filled: string[] = [];
+      const d = json.detected;
+      if (d.stmtYear) {
+        setStmtYear(d.stmtYear);
+        filled.push(`Year (${d.stmtYear})`);
+      }
+      if (d.stmtMonth) {
+        setStmtMonth(d.stmtMonth);
+        filled.push(`Month (${monthLabel(d.stmtMonth)})`);
+      }
+      setInputs((prev) => {
+        const next = { ...prev };
+        if (d.beginningBalance !== null) {
+          next.beginningBalance = d.beginningBalance;
+          filled.push("Beginning balance");
+        }
+        if (d.totalDeposits !== null) {
+          next.totalDeposits = d.totalDeposits;
+          filled.push("Deposits");
+        }
+        if (d.totalWithdrawals !== null) {
+          next.totalWithdrawals = d.totalWithdrawals;
+          filled.push("Withdrawals");
+        }
+        return next;
+      });
+
+      if (json.kind === "pdf") {
+        const normalized = json.pages.map((p) => normalizePageText(p));
+        setPages(normalized);
+        setCsvRows([]);
+        setCurrentDraft("");
+        setEditingIndex(null);
+        setUploadInfo({
+          fileName: json.fileName,
+          kind: "pdf",
+          count: normalized.length,
+          autoFilled: filled,
+        });
+      } else {
+        setCsvRows(json.transactions);
+        setPages([]);
+        setCurrentDraft("");
+        setEditingIndex(null);
+        setUploadInfo({
+          fileName: json.fileName,
+          kind: "csv",
+          count: json.transactions.length,
+          autoFilled: filled,
+        });
+      }
+    } catch (e: unknown) {
+      setUploadErr(
+        e instanceof Error ? e.message : "Failed to upload statement file."
+      );
+    } finally {
+      setUploadBusy(false);
+      if (fileInputRef.current) {
+        fileInputRef.current.value = "";
+      }
+    }
+  }
+
+  async function runParsing(
+    explicitPages?: string[],
+    explicitCsvRows?: ParsedCsvTransaction[]
+  ) {
     setBusy(true);
     setParseErr(null);
     await new Promise((r) => setTimeout(r, 0));
 
     try {
-      if (!profile) {
-        setParseErr(
-          "You need to complete onboarding before importing statements."
-        );
-        return;
-      }
-      const base = explicitPages ?? pages;
-      if (!base.length) {
-        setParseErr("No pages to parse.");
+      const activeCsv = explicitCsvRows ?? csvRows;
+      const basePages = explicitPages ?? pages;
+      if (!activeCsv.length && !basePages.length) {
+        setParseErr("Upload a PDF/CSV statement or paste at least one page.");
         return;
       }
 
-      const sanitized = base.map((p) => normalizePageText(p));
+      const rawRows: TxRow[] = activeCsv.length
+        ? activeCsv.map((r) => ({
+            id: r.id,
+            date: r.date,
+            description: r.description,
+            amount: r.amount,
+            cardLast4: r.cardLast4,
+            raw: r.raw,
+          }))
+        : rebuildFromPages(
+            basePages.map((p) => normalizePageText(p)),
+            stmtYear,
+            applyAlias
+          ).txs;
 
-      // Pipeline: rebuild → category rules → (safe) polarity rules → session overrides
-      const res = rebuildFromPages(sanitized, stmtYear, applyAlias);
       const rules = readCatRules();
-      const withRules = applyCategoryRulesTo(rules, res.txs, applyAlias);
+      const withRules = applyCategoryRulesTo(rules, rawRows, applyAlias);
 
       const isDemo =
         typeof window !== "undefined" &&
@@ -716,14 +835,14 @@ export default function ImportStatementWizard({
 
   const headerSteps = needsUserConfirmation
     ? [
-        { n: 1 as const, label: "Statement Info" },
-        { n: 2 as const, label: "Paste Pages" },
+        { n: 1 as const, label: "Upload & Info" },
+        { n: 2 as const, label: "Pages" },
         { n: 3 as const, label: "Parse & Verify" },
         { n: 4 as const, label: "Users" },
       ]
     : [
-        { n: 1 as const, label: "Statement Info" },
-        { n: 2 as const, label: "Paste Pages" },
+        { n: 1 as const, label: "Upload & Info" },
+        { n: 2 as const, label: "Pages" },
         { n: 3 as const, label: "Parse & Verify" },
       ];
 
@@ -777,10 +896,119 @@ export default function ImportStatementWizard({
           </button>
         </div>
 
+        {/* hidden shared file input for Step 1 & Step 2 */}
+        <input
+          ref={fileInputRef}
+          type="file"
+          accept=".pdf,.csv,application/pdf,text/csv"
+          className="hidden"
+          onChange={(e) => handleUploadFile(e.target.files?.[0])}
+        />
+
         {/* step 1 */}
         {step === 1 && (
           <Panel className="p-4 mt-4 space-y-4">
-            <h3 className="font-semibold">1) General statement info</h3>
+            <h3 className="font-semibold">
+              1) Upload statement (PDF / CSV) or enter summary info
+            </h3>
+
+            {/* One-step PDF / CSV dropzone */}
+            <div
+              onDragOver={(e) => {
+                e.preventDefault();
+                setDragActive(true);
+              }}
+              onDragLeave={() => setDragActive(false)}
+              onDrop={(e) => {
+                e.preventDefault();
+                setDragActive(false);
+                handleUploadFile(e.dataTransfer.files?.[0]);
+              }}
+              className={[
+                "rounded-2xl border-2 border-dashed p-4 transition-colors",
+                dragActive
+                  ? "border-cyan-400 bg-cyan-950/30"
+                  : "border-cyan-500/40 bg-slate-950/60 hover:border-cyan-400/70",
+              ].join(" ")}
+            >
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="flex items-start gap-3">
+                  <div className="h-10 w-10 rounded-xl border border-cyan-500/40 bg-cyan-500/10 grid place-items-center shrink-0">
+                    {uploadBusy ? (
+                      <Loader2 className="h-5 w-5 text-cyan-300 animate-spin" />
+                    ) : (
+                      <FileUp className="h-5 w-5 text-cyan-300" />
+                    )}
+                  </div>
+                  <div>
+                    <div className="text-sm font-semibold text-white">
+                      {uploadBusy
+                        ? "Extracting statement pages & totals…"
+                        : "Upload your monthly bank statement (.pdf or .csv)"}
+                    </div>
+                    <p className="text-xs text-slate-400 mt-0.5">
+                      Drag &amp; drop a file here or pick one from your phone or
+                      computer. Automatically extracts every page and fills in
+                      month, year, and summary balances.
+                    </p>
+                  </div>
+                </div>
+                <ToolbarButton
+                  variant="primary"
+                  disabled={uploadBusy}
+                  onClick={() => fileInputRef.current?.click()}
+                  className="shrink-0 w-full sm:w-auto text-center"
+                >
+                  {uploadBusy ? "Reading…" : "Choose PDF / CSV"}
+                </ToolbarButton>
+              </div>
+
+              {uploadErr && (
+                <div className="mt-3 rounded-xl border border-rose-500/40 bg-rose-950/30 px-3 py-2 text-xs text-rose-300">
+                  {uploadErr}
+                </div>
+              )}
+
+              {uploadInfo && !uploadBusy && (
+                <div className="mt-3 rounded-xl border border-emerald-500/40 bg-emerald-950/30 px-3 py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
+                  <div className="flex items-start gap-2 text-emerald-100">
+                    <CheckCircle2 className="h-4 w-4 text-emerald-400 shrink-0 mt-0.5" />
+                    <div>
+                      <div className="font-medium">
+                        Loaded {uploadInfo.count}{" "}
+                        {uploadInfo.kind === "pdf"
+                          ? `page${uploadInfo.count === 1 ? "" : "s"}`
+                          : `transaction${uploadInfo.count === 1 ? "" : "s"}`}{" "}
+                        from{" "}
+                        <span className="font-mono">{uploadInfo.fileName}</span>
+                      </div>
+                      {uploadInfo.autoFilled.length > 0 && (
+                        <div className="text-emerald-300/90 mt-0.5">
+                          Auto-filled: {uploadInfo.autoFilled.join(" · ")}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                  <ToolbarButton
+                    variant="primary"
+                    onClick={() => {
+                      setStep(3);
+                      setTimeout(
+                        () =>
+                          runParsing(
+                            uploadInfo.kind === "pdf" ? pages : [],
+                            uploadInfo.kind === "csv" ? csvRows : []
+                          ),
+                        0
+                      );
+                    }}
+                    className="shrink-0"
+                  >
+                    Review &amp; Reconcile →
+                  </ToolbarButton>
+                </div>
+              )}
+            </div>
 
             <div className="grid md:grid-cols-4 gap-3 items-end">
               {/* Year */}
@@ -899,21 +1127,52 @@ export default function ImportStatementWizard({
               </div>
             </div>
 
-            <div className="flex justify-end gap-2">
+            <div className="flex flex-wrap justify-end gap-2">
+              {uploadInfo && (
+                <ToolbarButton
+                  variant="primary"
+                  onClick={() => {
+                    setStep(3);
+                    setTimeout(
+                      () =>
+                        runParsing(
+                          uploadInfo.kind === "pdf" ? pages : [],
+                          uploadInfo.kind === "csv" ? csvRows : []
+                        ),
+                      0
+                    );
+                  }}
+                >
+                  Review &amp; Reconcile →
+                </ToolbarButton>
+              )}
               <ToolbarButton onClick={() => setStep(2)} variant="default">
-                Continue →
+                {uploadInfo ? "Inspect Pages →" : "Or Paste Pages Manually →"}
               </ToolbarButton>
             </div>
           </Panel>
         )}
 
-        {/* step 2 — page-by-page paste */}
+        {/* step 2 — uploaded pages or manual paste fallback */}
         {step === 2 && (
           <Panel className="p-4 mt-4 space-y-4">
-            <h3 className="font-semibold">2) Paste pages</h3>
-            {!profile && (
-              <div className="text-sm text-rose-300">
-                You need to complete onboarding before importing statements.
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3 className="font-semibold">
+                2) Statement pages (upload or paste manually)
+              </h3>
+              <ToolbarButton
+                disabled={uploadBusy}
+                onClick={() => fileInputRef.current?.click()}
+                className="inline-flex items-center gap-1.5"
+              >
+                <FileText className="h-4 w-4 text-cyan-300" />
+                {uploadBusy ? "Reading…" : "Upload PDF / CSV"}
+              </ToolbarButton>
+            </div>
+            {csvRows.length > 0 && (
+              <div className="rounded-xl border border-emerald-500/40 bg-emerald-950/30 px-3 py-2 text-xs text-emerald-200">
+                CSV loaded with {csvRows.length} structured transactions ready
+                for Step 3.
               </div>
             )}
 
@@ -1004,10 +1263,12 @@ export default function ImportStatementWizard({
                 onClick={() => {
                   const next = commitDraftIfNeeded();
                   setStep(3);
-                  setTimeout(() => runParsing(next), 0);
+                  setTimeout(() => runParsing(next, csvRows), 0);
                 }}
                 disabled={
-                  !profile || (pages.length === 0 && !currentDraft.trim())
+                  csvRows.length === 0 &&
+                  pages.length === 0 &&
+                  !currentDraft.trim()
                 }
               >
                 Continue to Parse →
