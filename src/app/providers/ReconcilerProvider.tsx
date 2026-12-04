@@ -34,8 +34,7 @@ export type Transaction = {
 };
 
 type SetInputs =
-  | ReconcilerInputs
-  | ((prev: ReconcilerInputs) => ReconcilerInputs);
+  ReconcilerInputs | ((prev: ReconcilerInputs) => ReconcilerInputs);
 type SetTransactions = Transaction[] | ((prev: Transaction[]) => Transaction[]);
 
 type ReconcilerCtx = {
@@ -95,8 +94,9 @@ export function ReconcilerProvider({
     totalDeposits: 0,
     totalWithdrawals: 0,
   });
+  const [hydrated, setHydrated] = useState(false);
 
-  // Hydrate from localStorage on mount
+  // Hydrate from localStorage on mount before enabling persistence
   useEffect(() => {
     try {
       const rawTx = localStorage.getItem(LS_TX);
@@ -113,20 +113,23 @@ export function ReconcilerProvider({
           _setInputs(parsed as ReconcilerInputs);
       }
     } catch {}
+    setHydrated(true);
   }, []);
 
-  // Persist to localStorage on change (only when values actually change)
+  // Persist to localStorage on change only after hydration completes
   useEffect(() => {
+    if (!hydrated) return;
     try {
       localStorage.setItem(LS_TX, JSON.stringify(transactions));
     } catch {}
-  }, [transactions]);
+  }, [transactions, hydrated]);
 
   useEffect(() => {
+    if (!hydrated) return;
     try {
       localStorage.setItem(LS_IN, JSON.stringify(inputs));
     } catch {}
-  }, [inputs]);
+  }, [inputs, hydrated]);
 
   // Stable, idempotent setters
   const setInputs = useCallback((next: SetInputs) => {

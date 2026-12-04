@@ -239,8 +239,8 @@ export default function BurnRateDialog({
                             excludedByCat
                               ? "Excluded by category"
                               : excludedByTx
-                              ? "Excluded by transaction"
-                              : "Included in burn"
+                                ? "Excluded by transaction"
+                                : "Included in burn"
                           }
                         >
                           <td className="p-2 align-top">

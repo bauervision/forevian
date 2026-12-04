@@ -83,7 +83,7 @@ export function clearPolarityRules(scopedKey = "default") {
 }
 
 export function applyPolarityRulesTo<
-  T extends { description?: string; amount?: number }
+  T extends { description?: string; amount?: number },
 >(rules: PolarityRule[], txs: T[]): T[] {
   return txs.map((t) => {
     let amt = t.amount ?? 0;

@@ -159,8 +159,8 @@ function computeTrend(curr: number, prev: number) {
   return delta > 0
     ? { dir: "up" as const, pct, delta }
     : delta < 0
-    ? { dir: "down" as const, pct, delta }
-    : { dir: "flat" as const, pct: 0, delta: 0 };
+      ? { dir: "down" as const, pct, delta }
+      : { dir: "flat" as const, pct: 0, delta: 0 };
 }
 
 function TrendPill({
@@ -181,8 +181,8 @@ function TrendPill({
           up
             ? "text-rose-300 border-rose-500/60 bg-rose-900/20"
             : down
-            ? "text-emerald-300 border-emerald-500/60 bg-emerald-900/20"
-            : "text-slate-300 border-slate-600 bg-slate-800/40"
+              ? "text-emerald-300 border-emerald-500/60 bg-emerald-900/20"
+              : "text-slate-300 border-slate-600 bg-slate-800/40"
         }`}
       title={`${deltaMoney} vs last month`}
     >
@@ -437,7 +437,6 @@ export default function ClientCategories() {
             </span>
             <StatementSwitcher
               // controlled selection so the switcher really switches this page
-              // @ts-ignore – supports both controlled/URL-driven in your implementation
               value={effectiveId}
               onChange={(id: string) => {
                 setEffectiveId(id);
@@ -664,8 +663,8 @@ export default function ClientCategories() {
             ? viewMeta.label
             : `YTD ${viewMeta.stmtYear}`
           : period === "CURRENT"
-          ? "Current Statement"
-          : "YTD";
+            ? "Current Statement"
+            : "YTD";
 
         return (
           <div className="print-container">

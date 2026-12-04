@@ -28,10 +28,11 @@ import {
   readCatRules,
   applyCategoryRulesTo,
   upsertCategoryRules,
+  isPaymentIntermediary,
 } from "@/lib/categoryRules";
 import { applyAlias } from "@/lib/aliases";
 import { stripAuthAndCard, userFromLast4, prettyDesc } from "@/lib/txEnrich";
-import { writeOverride, keyForTx } from "@/lib/overrides";
+import { readOverrides, writeOverride, keyForTx } from "@/lib/overrides";
 
 import {
   withCanonicalCategories,
@@ -172,7 +173,7 @@ export default function ReconcilerPage() {
         base = res.txs;
       }
 
-      let withRules = applyCategoryRulesTo(rules, base, applyAlias);
+      const withRules = applyCategoryRulesTo(rules, base, applyAlias);
       let normalized = withCanonicalCategories(withRules, { isDemo });
       normalized = tagCashBackLine(normalized);
 
@@ -222,7 +223,7 @@ export default function ReconcilerPage() {
       const res = rebuildFromPages(sanitized, s.stmtYear, applyAlias);
       base = res.txs;
     }
-    let withRules = applyCategoryRulesTo(rules, base, applyAlias);
+    const withRules = applyCategoryRulesTo(rules, base, applyAlias);
     let normalized = withCanonicalCategories(withRules, { isDemo });
     normalized = tagCashBackLine(normalized);
 
@@ -254,7 +255,7 @@ export default function ReconcilerPage() {
       const res = rebuildFromPages(sanitized, s.stmtYear, applyAlias);
       base = res.txs;
     }
-    let withRules = applyCategoryRulesTo(rules, base, applyAlias);
+    const withRules = applyCategoryRulesTo(rules, base, applyAlias);
     let normalized = withCanonicalCategories(withRules, { isDemo });
     normalized = tagCashBackLine(normalized);
 
@@ -600,6 +601,7 @@ export default function ReconcilerPage() {
                                 );
 
                                 // In-view bulk by merchant tokens; never mix CB vs non-CB
+                                // and never clobber explicitly pinned payment-intermediary rows
                                 const anchorTokens = merchantTokenSet(
                                   t.description || ""
                                 );
@@ -607,6 +609,7 @@ export default function ReconcilerPage() {
                                   t.amount ?? 0,
                                   t.description || ""
                                 );
+                                const overrides = readOverrides();
 
                                 if (anchorTokens.size) {
                                   const allW = updated.filter(
@@ -614,20 +617,34 @@ export default function ReconcilerPage() {
                                   );
                                   const candidates = allW.filter((r) => {
                                     if (r.id === t.id) return false;
-                                    if (!(r.description || "").trim())
-                                      return false;
+                                    const desc = (r.description || "").trim();
+                                    if (!desc) return false;
                                     if (
                                       !anyIntersect(
                                         anchorTokens,
-                                        merchantTokenSet(r.description || "")
+                                        merchantTokenSet(desc)
                                       )
                                     )
                                       return false;
                                     const rIsCB = isCashBackLine(
                                       r.amount ?? 0,
-                                      r.description || ""
+                                      desc
                                     );
-                                    return rIsCB === anchorIsCB;
+                                    if (rIsCB !== anchorIsCB) return false;
+                                    if (isPaymentIntermediary(desc)) {
+                                      const rk = keyForTx(
+                                        r.date || "",
+                                        r.description || "",
+                                        r.amount ?? 0
+                                      );
+                                      if (
+                                        overrides[rk] &&
+                                        overrides[rk] !== label
+                                      ) {
+                                        return false;
+                                      }
+                                    }
+                                    return true;
                                   });
 
                                   const MAX_BULK = 24;
@@ -676,11 +693,15 @@ export default function ReconcilerPage() {
                                   }
                                 } catch {}
 
-                                // Cross-statement bulk (helper internally avoids CB mixing)
+                                // Cross-statement bulk (helper internally avoids CB mixing & pinned intermediary overrides)
                                 bulkApplyOverrideAcrossAllStatements(
                                   t.description || "",
                                   label,
-                                  isDemo
+                                  isDemo,
+                                  {
+                                    anchorAmount: t.amount ?? 0,
+                                    excludeStatementId: currentId,
+                                  }
                                 );
 
                                 // Visual feedback: highlight + toast

@@ -23,8 +23,8 @@ function computeTrend(curr: number, prev: number) {
   return delta > 0
     ? { dir: "up" as const, pct, delta }
     : delta < 0
-    ? { dir: "down" as const, pct, delta }
-    : { dir: "flat" as const, pct: 0, delta: 0 };
+      ? { dir: "down" as const, pct, delta }
+      : { dir: "flat" as const, pct: 0, delta: 0 };
 }
 
 /** Tiny pill for trend */
@@ -46,8 +46,8 @@ function TrendPill({
           up
             ? "text-rose-300 border-rose-500/60 bg-rose-900/20"
             : down
-            ? "text-emerald-300 border-emerald-500/60 bg-emerald-900/20"
-            : "text-slate-300 border-slate-600 bg-slate-800/40"
+              ? "text-emerald-300 border-emerald-500/60 bg-emerald-900/20"
+              : "text-slate-300 border-slate-600 bg-slate-800/40"
         }`}
       title={`${deltaMoney} vs last month`}
     >

@@ -16,6 +16,7 @@ import { useCategories } from "@/app/providers/CategoriesProvider";
 import { usePathname } from "next/navigation";
 import DemoBudgetTips from "@/components/DemoBudgetTips";
 import CategorySelect from "@/components/CategorySelect";
+import CategoryManagerDialog from "@/components/CategoryManagerDialog";
 import { useAuthUID } from "@/lib/fx";
 import { useSelectedStatementId } from "@/lib/useClientSearchParams";
 import { useSummaryForMonth } from "@/lib/hooks/useSummaryForMonth";
@@ -490,8 +491,8 @@ export default function ClientBudgetPage() {
           includeByOverride === true
             ? true
             : includeByOverride === false
-            ? false
-            : inferred;
+              ? false
+              : inferred;
         if (!include) return null;
         return {
           id: w.id,
@@ -818,8 +819,6 @@ export default function ClientBudgetPage() {
   /* --------------------- Day Reconcile dialog state ---------------------- */
 
   const [openDay, setOpenDay] = React.useState<number | null>(null);
-  const CategoryManagerDialog =
-    require("@/components/CategoryManagerDialog").default;
 
   // Recompute applied rows for dialog after edits
   const [rowsShadow, setRowsShadow] = React.useState<TxRow[] | null>(null);
@@ -1421,8 +1420,8 @@ export default function ClientBudgetPage() {
                             includeByOverride === true
                               ? true
                               : includeByOverride === false
-                              ? false
-                              : inferred;
+                                ? false
+                                : inferred;
 
                           return (
                             <div
@@ -1573,8 +1572,8 @@ export default function ClientBudgetPage() {
                                 includeByOverride === true
                                   ? true
                                   : includeByOverride === false
-                                  ? false
-                                  : inferred;
+                                    ? false
+                                    : inferred;
 
                               return (
                                 <tr

@@ -118,10 +118,10 @@ function mergeBySlugPreferNewer(list: Category[]): Category[] {
       (c.updatedAt ?? 0) > (prev.updatedAt ?? 0)
         ? c
         : (c.updatedAt ?? 0) < (prev.updatedAt ?? 0)
-        ? prev
-        : c.icon && !prev.icon
-        ? c
-        : prev;
+          ? prev
+          : c.icon && !prev.icon
+            ? c
+            : prev;
 
     const icon = newer.icon || prev.icon || "";
     map.set(key, { ...newer, icon });

@@ -210,8 +210,8 @@ export function rebuildFromPages(
         const dateDisplay = dispDate
           ? dispDate
           : curDateIso
-          ? curDateIso.slice(5).replace("-", "/")
-          : "";
+            ? curDateIso.slice(5).replace("-", "/")
+            : "";
 
         const gross = amount;
         const spendPortion = Math.max(0, +(gross - cashback).toFixed(2));

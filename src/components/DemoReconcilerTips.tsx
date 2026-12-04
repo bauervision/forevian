@@ -9,8 +9,6 @@ import { useReconcilerSelectors } from "@/app/providers/ReconcilerProvider";
 export default function DemoReconcilerTips() {
   const pathname = usePathname();
   const isDemo = pathname?.startsWith("/demo") ?? false;
-  if (!isDemo) return null;
-
   const { transactions } = useReconcilerSelectors();
 
   // Only compute these booleans (they can change), but we won't
@@ -39,7 +37,7 @@ export default function DemoReconcilerTips() {
 
   // Freeze startOpen on first render so it doesn't flip when categories/rules change
   const initialOpenRef = React.useRef<boolean | null>(null);
-  if (initialOpenRef.current === null) {
+  if (isDemo && initialOpenRef.current === null) {
     initialOpenRef.current = hasWalmartShopping || hasStarbucksDining;
   }
 
@@ -92,6 +90,8 @@ export default function DemoReconcilerTips() {
     ],
     []
   );
+
+  if (!isDemo) return null;
 
   return (
     <BottomCoach

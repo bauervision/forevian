@@ -468,12 +468,12 @@ const detectSpender = (desc, last4) =>
   last4 === "5280"
     ? "Mike"
     : last4 === "0161"
-    ? "Beth"
-    : /\bbeth\b/i.test(desc)
-    ? "Beth"
-    : /\bmicha|mike\b/i.test(desc)
-    ? "Mike"
-    : "Unknown";
+      ? "Beth"
+      : /\bbeth\b/i.test(desc)
+        ? "Beth"
+        : /\bmicha|mike\b/i.test(desc)
+          ? "Mike"
+          : "Unknown";
 
 function recurrenceKey(desc, merch) {
   if (merch) return merch.toLowerCase().replace(/\s+/g, "_");

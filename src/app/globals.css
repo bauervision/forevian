@@ -65,8 +65,16 @@ html {
   --border: 1px solid rgba(17, 24, 39, 0.08);
   background: #fff;
   color: #0f172a;
-  font: 400 12px ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto,
-    Helvetica, Arial, "Apple Color Emoji", "Segoe UI Emoji";
+  font:
+    400 12px ui-sans-serif,
+    system-ui,
+    -apple-system,
+    Segoe UI,
+    Roboto,
+    Helvetica,
+    Arial,
+    "Apple Color Emoji",
+    "Segoe UI Emoji";
 }
 
 .expenses-pdf-skin .report-card {

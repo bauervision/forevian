@@ -147,7 +147,7 @@ export function inferMonthFromPages(
 ): number | null {
   const text = pages.join("\n");
   // Prefer "Beginning balance on MM/DD"
-  let m = text.match(/Beginning\s+balance\s+on\s+(\d{1,2})\/\d{1,2}/i);
+  const m = text.match(/Beginning\s+balance\s+on\s+(\d{1,2})\/\d{1,2}/i);
   if (m) {
     const mm = Number(m[1]);
     if (mm >= 1 && mm <= 12) return mm;

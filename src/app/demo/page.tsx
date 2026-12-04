@@ -271,7 +271,7 @@ function DemoHomeInner() {
 
       {/* What you'll see */}
       <div className="mt-8 rounded-2xl border border-slate-700 p-4 bg-slate-900">
-        <div className="text-sm text-slate-400">What you'll see</div>
+        <div className="text-sm text-slate-400">What you&apos;ll see</div>
         <ul className="mt-2 space-y-1 text-sm">
           <li>• Real parsing UI, categories, brand logos/icons</li>
           <li>• KPIs, spender view, category cards & drill-downs</li>

@@ -1,9 +1,8 @@
 // src/components/ProtectedRoute.tsx
 "use client";
 import React from "react";
-import { onAuthStateChanged } from "firebase/auth";
 import { useRouter, usePathname } from "next/navigation";
-import { auth } from "@/lib/firebase";
+import { useAuth } from "@/app/providers/AuthProvider";
 import { useDemoMode } from "@/app/demo/providers/DemoModeContext";
 
 export default function ProtectedRoute({
@@ -14,32 +13,21 @@ export default function ProtectedRoute({
   const router = useRouter();
   const pathname = usePathname();
   const { isDemo } = useDemoMode?.() ?? { isDemo: false };
+  const bypassAuth = isDemo || (pathname?.startsWith("/demo") ?? false);
 
-  // ✅ If in demo or under /demo path, bypass auth
-  if (isDemo || pathname.startsWith("/demo")) {
+  const { user, loading } = useAuth();
+
+  React.useEffect(() => {
+    if (bypassAuth || loading || user) return;
+    const next = encodeURIComponent(pathname || "/dashboard");
+    router.replace(`/login?next=${next}`);
+  }, [bypassAuth, loading, user, router, pathname]);
+
+  if (bypassAuth) {
     return <>{children}</>;
   }
 
-  const [status, setStatus] = React.useState<"loading" | "authed" | "guest">(
-    "loading"
-  );
-
-  React.useEffect(() => {
-    const unsub = onAuthStateChanged(auth, (user) => {
-      if (user) {
-        setStatus("authed");
-      } else {
-        setStatus("guest");
-        // bounce to login, preserving intended path
-        const next = encodeURIComponent(pathname || "/dashboard");
-        router.replace(`/login?next=${next}`);
-      }
-    });
-    return () => unsub();
-  }, [router, pathname]);
-
-  if (status !== "authed") {
-    // lightweight placeholder (keeps layout stable)
+  if (loading || !user) {
     return (
       <div className="min-h-[50vh] grid place-items-center text-slate-400">
         Loading…

@@ -15,6 +15,7 @@ import { readCatRules, applyCategoryRulesTo } from "@/lib/categoryRules";
 import { applyAlias } from "@/lib/aliases";
 import { prettyDesc } from "@/lib/txEnrich";
 import { useBrandMap } from "@/app/providers/BrandMapProvider";
+import { brandLogoUrl } from "@/lib/brands/logoUrl";
 import { IconFromKey } from "@/lib/icons";
 import {
   ArrowLeft,
@@ -158,8 +159,8 @@ function computeTrend(curr: number, prev: number) {
   return delta > 0
     ? { dir: "up" as const, pct, delta }
     : delta < 0
-    ? { dir: "down" as const, pct, delta }
-    : { dir: "flat" as const, pct: 0, delta: 0 };
+      ? { dir: "down" as const, pct, delta }
+      : { dir: "flat" as const, pct: 0, delta: 0 };
 }
 
 function TrendBadgeLarge({
@@ -178,8 +179,8 @@ function TrendBadgeLarge({
   const tone = up
     ? "text-rose-200 border-rose-500/60 bg-rose-900/30"
     : down
-    ? "text-emerald-200 border-emerald-500/60 bg-emerald-900/30"
-    : "text-slate-200 border-slate-600 bg-slate-800/50";
+      ? "text-emerald-200 border-emerald-500/60 bg-emerald-900/30"
+      : "text-slate-200 border-slate-600 bg-slate-800/50";
   const arrow = up ? "▲" : down ? "▼" : "–";
   return (
     <span className={`${base} ${tone}`} title={`${deltaMoney} vs last month`}>
@@ -430,7 +431,7 @@ function SpenderInner({ slug, isDemo }: { slug: string; isDemo: boolean }) {
         if (hit?.noLogo) {
           iconOverride = hit.icon || "generic";
         } else if (hit?.domain) {
-          logo = `https://logo.clearbit.com/${hit.domain}`;
+          logo = brandLogoUrl(hit.domain);
         } else if (hit?.name) {
           logo = logoFor(hit.name);
         } else {
@@ -567,7 +568,6 @@ function SpenderInner({ slug, isDemo }: { slug: string; isDemo: boolean }) {
               Statement
             </span>
             <StatementSwitcher
-              // @ts-ignore your component accepts value/onChange
               value={effectiveId}
               onChange={(id: string) => {
                 setEffectiveId(id);
@@ -643,8 +643,8 @@ function SpenderInner({ slug, isDemo }: { slug: string; isDemo: boolean }) {
                   band === "ok"
                     ? "bg-emerald-900/30 border-emerald-500 ring-1 ring-emerald-400/40 shadow-[0_0_32px_rgba(16,185,129,0.25)]"
                     : band === "warn"
-                    ? "bg-amber-900/30 border-amber-500 ring-1 ring-amber-400/40 shadow-[0_0_40px_rgba(245,158,11,0.28)]"
-                    : "bg-rose-900/30 border-rose-500 ring-1 ring-rose-400/50 shadow-[0_0_52px_rgba(244,63,94,0.35)]",
+                      ? "bg-amber-900/30 border-amber-500 ring-1 ring-amber-400/40 shadow-[0_0_40px_rgba(245,158,11,0.28)]"
+                      : "bg-rose-900/30 border-rose-500 ring-1 ring-rose-400/50 shadow-[0_0_52px_rgba(244,63,94,0.35)]",
                 ].join(" ")}
                 title={
                   customTarget
@@ -670,8 +670,8 @@ function SpenderInner({ slug, isDemo }: { slug: string; isDemo: boolean }) {
                     band === "ok"
                       ? "text-emerald-300 text-xs"
                       : band === "warn"
-                      ? "text-amber-300 text-xs"
-                      : "text-rose-300 text-xs"
+                        ? "text-amber-300 text-xs"
+                        : "text-rose-300 text-xs"
                   }
                 >
                   {band === "ok" ? "OK" : band === "warn" ? "Medium" : "High"}

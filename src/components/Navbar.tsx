@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 import { useAuth } from "@/app/providers/AuthProvider";
 import { NAV_LINKS } from "@/lib/nav";
+import pkg from "../../package.json";
 
 const isDemoNav = (l: { href: string }) => l.href === "/demo";
 
@@ -131,7 +132,7 @@ export default function Navbar() {
               <span className="font-semibold tracking-tight text-white">
                 Forevian<span className="text-cyan-400"> Finance </span>
               </span>
-              <span className="text-xs text-cyan-900">v0.0.3</span>
+              <span className="text-xs text-cyan-900">v{pkg.version}</span>
             </Link>
 
             {/* Desktop nav */}

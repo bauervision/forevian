@@ -1,12 +1,7 @@
-/** @type {import('next').NextConfig} */
-const nextConfig = {
-  output: "export", // ✅ replaces next export
-  eslint: {
-    ignoreDuringBuilds: true,
-  },
-  typescript: {
-    ignoreBuildErrors: true, // optional, if you need to bypass TS build blocks
-  },
+import type { NextConfig } from "next";
+
+const nextConfig: NextConfig = {
+  // Server-rendered Next.js deployment on Firebase App Hosting
 };
 
-module.exports = nextConfig;
+export default nextConfig;

@@ -269,7 +269,6 @@ export function parseWithProfile(
     }
 
     // prefer named captures; fall back to index if needed
-    // @ts-ignore
     const g = m.groups || {};
     const date = (g.date || m[1] || "").trim();
     let description = (g.description || m[2] || "").trim();

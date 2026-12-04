@@ -1,0 +1,13 @@
+# Firebase App Hosting runtime & build configuration
+# See C:\Bauer\Bauervision-Standards\procedures\02-firebase-app-hosting.md
+runConfig:
+  minInstances: 0
+  maxInstances: 4
+  concurrency: 80
+  cpu: 1
+  memoryMiB: 512
+
+# Public Firebase client config is injected automatically via FIREBASE_WEBAPP_CONFIG
+# by Firebase App Hosting (supported in src/lib/firebase.ts). Add non-sensitive
+# NEXT_PUBLIC_* overrides or Secret Manager `secret:` entries here as needed in
+# later slices (with explicit availability: [BUILD] / [RUNTIME]).

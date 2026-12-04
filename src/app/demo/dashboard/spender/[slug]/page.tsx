@@ -1,26 +1,10 @@
 import ClientOnly from "./ClientOnly";
 
-export const dynamicParams = false;
-
-export function generateStaticParams() {
-  const SPENDERS = [
-    "joint",
-    "you",
-    "spouse",
-    "primary",
-    "secondary",
-    "husband",
-    "wife",
-    "mike",
-    "beth",
-  ];
-  return SPENDERS.map((slug) => ({ slug }));
-}
-
-export default function DemoSpenderPage({
+export default async function DemoSpenderPage({
   params,
 }: {
-  params: { slug: string };
+  params: Promise<{ slug: string }>;
 }) {
-  return <ClientOnly slug={params.slug} />;
+  const { slug } = await params;
+  return <ClientOnly slug={slug} />;
 }

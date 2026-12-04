@@ -5,15 +5,24 @@
     "rules": "firestore.rules",
     "indexes": "firestore.indexes.json"
   },
-  "hosting": {
-    "site": "forevian",
-    "public": "out",
-    "ignore": ["firebase.json", "**/.*", "**/node_modules/**"],
-    "rewrites": [
-      {
-        "source": "**",
-        "destination": "/index.html"
-      }
-    ]
+  "emulators": {
+    "auth": {
+      "host": "127.0.0.1",
+      "port": 4003
+    },
+    "firestore": {
+      "host": "127.0.0.1",
+      "port": 4004,
+      "websocketPort": 4007
+    },
+    "hub": {
+      "host": "127.0.0.1",
+      "port": 4005
+    },
+    "logging": {
+      "host": "127.0.0.1",
+      "port": 4006
+    },
+    "singleProjectMode": true
   }
 }

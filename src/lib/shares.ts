@@ -49,14 +49,14 @@ export async function createShareFromSummary(
     widgets,
     data: {
       billCalendar: widgets.billCalendar
-        ? summary.billCalendar ?? []
+        ? (summary.billCalendar ?? [])
         : undefined,
-      targets: widgets.targets ? summary.targets ?? undefined : undefined,
+      targets: widgets.targets ? (summary.targets ?? undefined) : undefined,
       availableToSpend: widgets.availableToSpend
-        ? summary.availableToSpend ?? undefined
+        ? (summary.availableToSpend ?? undefined)
         : undefined,
       groceriesByWeek: widgets.groceriesByWeek
-        ? summary.groceriesByWeek ?? []
+        ? (summary.groceriesByWeek ?? [])
         : undefined,
     },
     createdAt: serverTimestamp(),

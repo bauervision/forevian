@@ -1,6 +1,6 @@
 // src/lib/spenders.ts
 "use client";
-import { useState, useEffect, useMemo, useCallback } from "react";
+import { useState, useEffect, useMemo, useCallback, useRef } from "react";
 import {
   useAuthUID,
   userDoc,
@@ -83,41 +83,51 @@ type RemoteDoc = {
 
 export function useSpenders() {
   const uid = useAuthUID();
-  const initial = loadLocal();
 
-  const [map, setMap] = useState<SpenderMap>(initial.map);
-  const [singleUser, _setSingleUser] = useState<boolean>(
-    initial.flags.singleUser
-  );
-  const [setupComplete, _setSetupComplete] = useState<boolean>(
-    initial.flags.setupComplete
-  );
-  const [ready, setReady] = useState<boolean>(true);
+  const [map, setMap] = useState<SpenderMap>({});
+  const [singleUser, _setSingleUser] = useState<boolean>(false);
+  const [setupComplete, _setSetupComplete] = useState<boolean>(false);
+  const [ready, setReady] = useState<boolean>(false);
+  const localHydratedRef = useRef(false);
+  const remoteLoadedRef = useRef(false);
+  const dirtyRef = useRef(false);
+
+  // Hydrate from localStorage on client mount (avoids SSR mismatch)
+  useEffect(() => {
+    const initial = loadLocal();
+    setMap(initial.map);
+    _setSingleUser(initial.flags.singleUser);
+    _setSetupComplete(initial.flags.setupComplete);
+    localHydratedRef.current = true;
+    if (!uid) setReady(true);
+  }, [uid]);
 
   useEffect(() => {
+    remoteLoadedRef.current = false;
     if (!uid) {
       setReady(true);
       return;
     }
     const ref = userDoc(uid, "settings", "spenders");
     return subscribeDoc<RemoteDoc>(ref, (data) => {
-      // Normalize incoming map keys
-      const incomingRaw = (data?.map as SpenderMap) ?? {};
-      const normalized: SpenderMap = {};
-      for (const [k, v] of Object.entries(incomingRaw)) {
-        const c = canonLast4(k);
-        if (c) normalized[c] = (v as string) || "";
-      }
+      remoteLoadedRef.current = true;
+      if (data) {
+        const incomingRaw = (data.map as SpenderMap) ?? {};
+        const normalized: SpenderMap = {};
+        for (const [k, v] of Object.entries(incomingRaw)) {
+          const c = canonLast4(k);
+          if (c) normalized[c] = (v as string) || "";
+        }
 
-      setMap((prev) => {
-        const same = JSON.stringify(prev) === JSON.stringify(normalized);
-        return same ? prev : normalized;
-      });
-      _setSingleUser(!!data?.singleUser);
-      _setSetupComplete(!!data?.setupComplete);
+        setMap((prev) => {
+          const same = JSON.stringify(prev) === JSON.stringify(normalized);
+          return same ? prev : normalized;
+        });
+        _setSingleUser(!!data.singleUser);
+        _setSetupComplete(!!data.setupComplete);
+      }
       setReady(true);
     });
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [uid]);
 
   const saveRemote = useMemo(
@@ -136,21 +146,28 @@ export function useSpenders() {
   );
 
   useEffect(() => {
+    if (!localHydratedRef.current) return;
     const flags: Flags = { singleUser, setupComplete };
     saveLocal(map, flags);
-    saveRemote({ map, singleUser, setupComplete });
-  }, [map, singleUser, setupComplete, saveRemote]);
+    // Only push to Firestore after initial remote snapshot has arrived AND user made a local edit
+    if (uid && remoteLoadedRef.current && dirtyRef.current) {
+      dirtyRef.current = false;
+      saveRemote({ map, singleUser, setupComplete });
+    }
+  }, [uid, map, singleUser, setupComplete, saveRemote]);
 
   // Use canon on set
   const setSpender = useCallback((last4: string, name: string) => {
     const key = canonLast4(last4);
     if (!key) return;
+    dirtyRef.current = true;
     setMap((prev) => ({ ...prev, [key]: (name || "").trim() || "Joint" }));
   }, []);
 
   const removeSpender = useCallback((last4: string) => {
     const key = canonLast4(last4);
     if (!key) return;
+    dirtyRef.current = true;
     setMap((prev) => {
       const next = { ...prev };
       delete next[key];
@@ -159,14 +176,17 @@ export function useSpenders() {
   }, []);
 
   const setAll = useCallback((next: React.SetStateAction<SpenderMap>) => {
-    setMap(next as any);
+    dirtyRef.current = true;
+    setMap(next);
   }, []);
 
   const setSingleUser = useCallback((v: boolean) => {
+    dirtyRef.current = true;
     _setSingleUser(!!v);
   }, []);
 
   const confirmSetup = useCallback(() => {
+    dirtyRef.current = true;
     _setSetupComplete(true);
   }, []);
 

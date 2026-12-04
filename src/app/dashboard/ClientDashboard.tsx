@@ -297,7 +297,7 @@ export default function ClientDashboard() {
     () =>
       computeTotals(
         viewRows,
-        period === "YTD" ? 0 : inputs.beginningBalance ?? 0
+        period === "YTD" ? 0 : (inputs.beginningBalance ?? 0)
       ),
     [viewRows, inputs, period]
   );
@@ -367,7 +367,6 @@ export default function ClientDashboard() {
             <StatementSwitcher
               // keep the switcher in agreement with our chosen id
               // (works with/without value/onChange in your current implementation)
-              // @ts-ignore — supports controlled or URL/LS driven usage
               value={effectiveId}
               onChange={(id: string) => setEffectiveId(id)}
               available={options.length ? options.map((o) => o.id) : undefined}
@@ -608,8 +607,8 @@ function BurnBadge({
           band === "ok"
             ? "text-emerald-300 text-xs"
             : band === "warn"
-            ? "text-amber-300 text-xs"
-            : "text-rose-300 text-xs"
+              ? "text-amber-300 text-xs"
+              : "text-rose-300 text-xs"
         }
       >
         {band === "ok" ? "OK" : band === "warn" ? "Medium" : "High"}

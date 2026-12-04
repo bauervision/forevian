@@ -145,8 +145,8 @@ export default function ExpensesPage() {
       const yyyy = Number.isNaN(yy)
         ? new Date().getFullYear()
         : yy < 100
-        ? 2000 + yy
-        : yy;
+          ? 2000 + yy
+          : yy;
       // noon to dodge DST edge cases
       return new Date(yyyy, mm - 1, dd, 12, 0, 0, 0);
     }
@@ -199,7 +199,6 @@ export default function ExpensesPage() {
               Statement
             </span>
             <StatementSwitcher
-              // @ts-ignore
               value={effectiveId}
               onChange={(id: string) => {
                 setEffectiveId(id);

@@ -94,8 +94,8 @@ export default function BrandLogoDialog({
   const initialLogoMode: LogoMode = existing?.noLogo
     ? "none"
     : existing?.domain
-    ? "domain"
-    : "infer";
+      ? "domain"
+      : "infer";
   const [logoMode, setLogoMode] = React.useState<LogoMode>(initialLogoMode);
   const [iconKey, setIconKey] = React.useState<IconKey>(
     (existing?.icon as IconKey) || "generic"
@@ -131,8 +131,8 @@ export default function BrandLogoDialog({
     logoMode === "none"
       ? null
       : logoMode === "domain" && domain
-      ? logoFor(domain)
-      : logoFor(name); // infer
+        ? logoFor(domain)
+        : logoFor(name); // infer
 
   return (
     <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/40 p-4">
@@ -187,8 +187,8 @@ export default function BrandLogoDialog({
               {mode === "keywords"
                 ? "Keywords (space or comma separated)"
                 : mode === "exact"
-                ? "Exact label"
-                : "Regex (source)"}
+                  ? "Exact label"
+                  : "Regex (source)"}
             </label>
             <input
               className="w-full rounded-xl bg-slate-900 text-slate-100 border border-slate-700 px-3 py-2"
@@ -198,8 +198,8 @@ export default function BrandLogoDialog({
                 mode === "keywords"
                   ? "e.g., amzn mktp"
                   : mode === "exact"
-                  ? "e.g., Starbucks"
-                  : String(/\bamazon\s*marketplace\b/i)
+                    ? "e.g., Starbucks"
+                    : String(/\bamazon\s*marketplace\b/i)
               }
             />
           </div>
@@ -321,8 +321,8 @@ export default function BrandLogoDialog({
                 (mode === "regex"
                   ? regexFromLabel(name)
                   : mode === "keywords"
-                  ? name
-                  : name.toLowerCase());
+                    ? name
+                    : name.toLowerCase());
 
               const id = editingIdRef.current ?? makeId(name);
               const rule: BrandRule = {
@@ -333,7 +333,7 @@ export default function BrandLogoDialog({
                 pattern: safePattern,
                 enabled: true,
                 noLogo: logoMode === "none", // NEW
-                icon: logoMode === "none" ? iconKey : existing?.icon ?? null, // NEW
+                icon: logoMode === "none" ? iconKey : (existing?.icon ?? null), // NEW
               };
               upsertRule(rule);
               onClose();

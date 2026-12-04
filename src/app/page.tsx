@@ -35,10 +35,10 @@ export default function Home() {
       accent === "emerald"
         ? "from-emerald-600/20 to-emerald-500/5 border-emerald-500"
         : accent === "rose"
-        ? "from-rose-600/20 to-rose-500/5 border-rose-500"
-        : accent === "violet"
-        ? "from-violet-600/20 to-violet-500/5 border-violet-500"
-        : "from-amber-600/20 to-amber-500/5 border-amber-500";
+          ? "from-rose-600/20 to-rose-500/5 border-rose-500"
+          : accent === "violet"
+            ? "from-violet-600/20 to-violet-500/5 border-violet-500"
+            : "from-amber-600/20 to-amber-500/5 border-amber-500";
     return (
       <div
         className={`rounded-2xl border border-l-4 p-4 bg-slate-900 bg-gradient-to-br ${tone}`}

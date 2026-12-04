@@ -1,5 +1,6 @@
 "use client";
 import { IconKey } from "@/lib/icons";
+import { brandLogoUrl } from "@/lib/brands/logoUrl";
 import React from "react";
 import {
   useAuthUID,
@@ -122,14 +123,14 @@ export function BrandMapProvider({ children }: { children: React.ReactNode }) {
       if (!labelOrDomain) return null;
 
       if (!/\s/.test(labelOrDomain) && labelOrDomain.includes(".")) {
-        return `https://logo.clearbit.com/${labelOrDomain}`;
+        return brandLogoUrl(labelOrDomain);
       }
       const hit = detect(labelOrDomain);
       if (hit?.noLogo) return null;
-      if (hit?.domain) return `https://logo.clearbit.com/${hit.domain}`;
+      if (hit?.domain) return brandLogoUrl(hit.domain);
 
       const first = labelOrDomain.toLowerCase().split(/\s+/)[0] || "brand";
-      return `https://logo.clearbit.com/${first}.com`;
+      return brandLogoUrl(`${first}.com`);
     },
     [detect]
   );
@@ -150,7 +151,6 @@ export function BrandMapProvider({ children }: { children: React.ReactNode }) {
   // cancel any pending write on uid change/unmount
   React.useEffect(() => {
     return () => {
-      // @ts-ignore
       saveRemote.cancel?.();
     };
   }, [saveRemote]);

@@ -65,7 +65,7 @@ function prettyMonth(key: string) {
 function lastDelta(arr: number[]) {
   if (!arr.length) return { last: 0, delta: 0, pct: 0, prev: 0 };
   const last = arr[arr.length - 1] ?? 0;
-  const prev = arr.length > 1 ? arr[arr.length - 2] ?? 0 : 0;
+  const prev = arr.length > 1 ? (arr[arr.length - 2] ?? 0) : 0;
   const delta = last - prev;
   const pct = prev ? (delta / prev) * 100 : last ? 100 : 0;
   return { last, delta, pct, prev };
@@ -368,8 +368,8 @@ export default function ClientTrendsPage() {
                         active
                           ? prev.filter((x) => x !== c)
                           : prev.length >= 8
-                          ? prev
-                          : [...prev, c]
+                            ? prev
+                            : [...prev, c]
                       )
                     }
                   >

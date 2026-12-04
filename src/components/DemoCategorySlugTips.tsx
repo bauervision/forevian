@@ -17,6 +17,7 @@ function prettify(slug: string) {
 export default function DemoCategorySlugTips() {
   // Only show on demo category pages (SSG path or query fallback)
   const pathname = usePathname();
+  const slugParam = useClientSearchParam("slug");
 
   const onDemoCategory =
     pathname?.startsWith("/demo/dashboard/category") ?? false;
@@ -24,7 +25,7 @@ export default function DemoCategorySlugTips() {
   if (!onDemoCategory) return null;
 
   const slug = (
-    useClientSearchParam("slug") ||
+    slugParam ||
     pathname?.split("/").pop() ||
     "category"
   ) /* e.g. "utilities" */

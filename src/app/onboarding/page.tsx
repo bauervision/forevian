@@ -686,8 +686,8 @@ export default function Onboarding() {
                 step === (s.n as any)
                   ? "bg-cyan-500 text-slate-900 border-cyan-400"
                   : step > (s.n as any)
-                  ? "bg-emerald-500 text-white border-emerald-400"
-                  : "bg-slate-800 border-slate-700 text-slate-300",
+                    ? "bg-emerald-500 text-white border-emerald-400"
+                    : "bg-slate-800 border-slate-700 text-slate-300",
               ].join(" ")}
             >
               {s.n}

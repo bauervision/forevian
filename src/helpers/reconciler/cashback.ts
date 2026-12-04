@@ -37,7 +37,7 @@ export function tagCashBackLine<
     description?: string;
     category?: string;
     categoryOverride?: string;
-  }
+  },
 >(rows: T[]): T[] {
   const CB = "Cash Back";
 

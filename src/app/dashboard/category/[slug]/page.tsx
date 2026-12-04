@@ -1,38 +1,13 @@
 // app/dashboard/category/[slug]/page.tsx
 import { Suspense } from "react";
 import ClientCategoryPage from "./ClientCategoryPage";
-import { catToSlug } from "@/lib/slug";
 
-export const dynamicParams = false;
-
-// Prebuild all of your default categories (matches DEFAULT_CATEGORIES)
-export function generateStaticParams() {
-  const GROUPS = [
-    "Fast Food",
-    "Dining",
-    "Groceries",
-    "Fuel",
-    "Home/Utilities",
-    "Insurance",
-    "Entertainment",
-    "Shopping",
-    "Amazon",
-    "Income/Payroll",
-    "Transfer: Savings",
-    "Transfer: Investing",
-    "Rent/Mortgage",
-    "Debt",
-    "Impulse/Misc",
-    "Doctors",
-    "Memberships",
-    "Subscriptions",
-    "Cash Back",
-    "Uncategorized",
-  ];
-  return GROUPS.map((name) => ({ slug: catToSlug(name) }));
-}
-
-export default function Page({ params }: { params: { slug: string } }) {
+export default async function Page({
+  params,
+}: {
+  params: Promise<{ slug: string }>;
+}) {
+  const { slug } = await params;
   return (
     <Suspense
       fallback={
@@ -41,7 +16,7 @@ export default function Page({ params }: { params: { slug: string } }) {
         </div>
       }
     >
-      <ClientCategoryPage slug={params.slug} isDemo={false} />
+      <ClientCategoryPage slug={slug} isDemo={false} />
     </Suspense>
   );
 }

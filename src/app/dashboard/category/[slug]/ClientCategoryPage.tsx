@@ -20,6 +20,7 @@ import { prettyDesc } from "@/lib/txEnrich";
 import StatementSwitcher from "@/components/StatementSwitcher";
 import { Pencil, ArrowLeft } from "lucide-react";
 import { useBrandMap } from "@/app/providers/BrandMapProvider";
+import { brandLogoUrl } from "@/lib/brands/logoUrl";
 import BrandLogoDialog from "@/components/BrandLogoDialog";
 import { catToSlug, findCategoryBySlug, slugToPretty } from "@/lib/slug";
 import { useCategories } from "@/app/providers/CategoriesProvider";
@@ -140,8 +141,8 @@ function computeTrend(curr: number, prev: number) {
   return delta > 0
     ? { dir: "up" as const, pct, delta }
     : delta < 0
-    ? { dir: "down" as const, pct, delta }
-    : { dir: "flat" as const, pct: 0, delta: 0 };
+      ? { dir: "down" as const, pct, delta }
+      : { dir: "flat" as const, pct: 0, delta: 0 };
 }
 
 function TrendPill({
@@ -162,8 +163,8 @@ function TrendPill({
           up
             ? "text-rose-300 border-rose-500/60 bg-rose-900/20"
             : down
-            ? "text-emerald-300 border-emerald-500/60 bg-emerald-900/20"
-            : "text-slate-300 border-slate-600 bg-slate-800/40"
+              ? "text-emerald-300 border-emerald-500/60 bg-emerald-900/20"
+              : "text-slate-300 border-slate-600 bg-slate-800/40"
         }`}
       title={`${deltaMoney} vs last month`}
     >
@@ -188,8 +189,8 @@ function TrendBadgeLarge({
   const tone = up
     ? "text-rose-200 border-rose-500/60 bg-rose-900/30"
     : down
-    ? "text-emerald-200 border-emerald-500/60 bg-emerald-900/30"
-    : "text-slate-200 border-slate-600 bg-slate-800/50";
+      ? "text-emerald-200 border-emerald-500/60 bg-emerald-900/30"
+      : "text-slate-200 border-slate-600 bg-slate-800/50";
   const arrow = up ? "▲" : down ? "▼" : "–";
   return (
     <span className={`${base} ${tone}`} title={`${deltaMoney} vs last month`}>
@@ -341,9 +342,9 @@ function canonicalizeMerchantLabel(raw: string) {
 }
 function logoUrlFor(label: string) {
   const hit = BRAND_PATS.find((b) => b.rx.test(label));
-  if (hit) return `https://logo.clearbit.com/${hit.domain}`;
+  if (hit) return brandLogoUrl(hit.domain) ?? "";
   const word = label.toLowerCase().split(/\s+/)[0];
-  return `https://logo.clearbit.com/${word}.com`;
+  return brandLogoUrl(`${word}.com`) ?? "";
 }
 
 function MerchantLogo({
@@ -544,7 +545,7 @@ function CategoryInner({
       if (hit?.noLogo) {
         iconOverride = isIconKey(hit.icon) ? hit.icon : "generic";
       } else if (hit?.domain) {
-        logo = `https://logo.clearbit.com/${hit.domain}`;
+        logo = brandLogoUrl(hit.domain);
       } else {
         logo = logoFor(hit?.name || label);
       }
@@ -654,7 +655,6 @@ function CategoryInner({
             </span>
             <StatementSwitcher
               // control the selection so switching recomputes this page
-              // @ts-ignore — component accepts value/onChange in your implementation
               value={effectiveId}
               onChange={(id: string) => {
                 setEffectiveId(id);

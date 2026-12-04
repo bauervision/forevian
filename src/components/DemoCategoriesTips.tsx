@@ -8,6 +8,7 @@ import { useClientSearchParam } from "@/lib/useClientSearchParams";
 
 export default function DemoCategoriesTips() {
   const pathname = usePathname();
+  const slugParam = useClientSearchParam("slug");
 
   // Only on demo Categories index (NOT the slug page and NOT the slug=? fallback)
   const parts = (pathname || "").split("/").filter(Boolean); // e.g. ["demo","dashboard","category"]
@@ -16,7 +17,7 @@ export default function DemoCategoriesTips() {
     parts[1] === "dashboard" &&
     parts[2] === "category" &&
     parts.length === 3 &&
-    !useClientSearchParam("slug");
+    !slugParam;
 
   if (!onDemoCategoriesIndex) return null;
 

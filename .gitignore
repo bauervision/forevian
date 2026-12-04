@@ -32,6 +32,11 @@ yarn-error.log*
 
 # env files (can opt-in for committing if needed)
 .env*
+!.env.example
+
+# local secrets, service account keys, and personal seed exports
+.keys/
+forevian_seed_transactions_*.json
 
 # vercel
 .vercel

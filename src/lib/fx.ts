@@ -50,7 +50,7 @@ export async function setWithRev<T extends object>(
 ) {
   await runTransaction(db, async (tx) => {
     const snap = await tx.get(ref);
-    const nextRev = (snap.exists() ? (snap.data() as any).rev ?? 0 : 0) + 1;
+    const nextRev = (snap.exists() ? ((snap.data() as any).rev ?? 0) : 0) + 1;
     tx.set(
       ref,
       {

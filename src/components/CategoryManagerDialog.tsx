@@ -54,7 +54,7 @@ const randomNiceColor = () => {
 const pickNonEmpty = <T extends string | undefined>(
   current: T,
   fallback?: string
-) => (current && String(current).trim() ? current : fallback ?? "");
+) => (current && String(current).trim() ? current : (fallback ?? ""));
 
 export default function CategoryManagerDialog({
   open,
@@ -220,15 +220,13 @@ export default function CategoryManagerDialog({
     onClose();
   }
 
-  if (!open) return null;
-
-  // flashing setup
+  // flashing setup (must be declared unconditionally before early return)
   const [highlightCatId, setHighlightCatId] = React.useState<string | null>(
     null
   );
 
   React.useEffect(() => {
-    if (!highlightCatId) return;
+    if (!open || !highlightCatId) return;
     const row = document.getElementById(`mgr-cat-row-${highlightCatId}`);
     if (row) {
       row.scrollIntoView({ block: "nearest", behavior: "smooth" });
@@ -244,7 +242,9 @@ export default function CategoryManagerDialog({
     }
     const t = setTimeout(() => setHighlightCatId(null), 10);
     return () => clearTimeout(t);
-  }, [highlightCatId]);
+  }, [open, highlightCatId]);
+
+  if (!open) return null;
 
   // icon picker handler – matches IconPicker signature exactly
   const handleIconChange = (rowId: string) => (emoji: string) => {

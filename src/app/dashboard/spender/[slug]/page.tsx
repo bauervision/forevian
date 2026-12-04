@@ -2,27 +2,12 @@
 import { Suspense } from "react";
 import ClientSpenderPage from "./ClientSpenderPage";
 
-export const dynamicParams = false;
-
-// Include the spender slugs you link to from the Dashboard
-export function generateStaticParams() {
-  const SPENDERS = [
-    "joint",
-    "you",
-    "spouse",
-    "primary",
-    "secondary",
-    // named profiles / demo aliases
-    "mike",
-    "beth",
-    "husband",
-    "wife",
-    "unknown",
-  ];
-  return SPENDERS.map((slug) => ({ slug }));
-}
-
-export default function Page({ params }: { params: { slug: string } }) {
+export default async function Page({
+  params,
+}: {
+  params: Promise<{ slug: string }>;
+}) {
+  const { slug } = await params;
   return (
     <Suspense
       fallback={
@@ -31,7 +16,7 @@ export default function Page({ params }: { params: { slug: string } }) {
         </div>
       }
     >
-      <ClientSpenderPage slug={params.slug} isDemo={false} />
+      <ClientSpenderPage slug={slug} isDemo={false} />
     </Suspense>
   );
 }
