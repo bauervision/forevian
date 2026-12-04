@@ -3,6 +3,7 @@ import { BRAND_MAP } from "./brands/catalog";
 import { inferCategoryFromBrands } from "./brands/matcher";
 import { canonicalizeCategoryName } from "./categories/canon";
 import { stripAuthAndCard } from "./txEnrich";
+import { pushCategoryRulesToCloud } from "./householdSync";
 
 if (typeof window !== "undefined")
   (window as any).__FOREVIAN_RULES_VER__ = "rules-2025-09-10i";
@@ -49,6 +50,7 @@ export function writeCatRules(rules: CategoryRule[]) {
   try {
     localStorage.setItem(LS, JSON.stringify(rules));
   } catch {}
+  pushCategoryRulesToCloud(rules);
 }
 
 // --- stopwords + normalizer ---

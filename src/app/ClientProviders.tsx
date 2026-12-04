@@ -1,12 +1,12 @@
 "use client";
 import React from "react";
 import { AuthProvider } from "./providers/AuthProvider";
+import { HouseholdProvider } from "./providers/HouseholdProvider";
 import { CategoriesProvider } from "./providers/CategoriesProvider";
 import { AliasesProvider } from "./providers/AliasesProvider";
 import { ReconcilerProvider } from "./providers/ReconcilerProvider";
 import { BrandMapProvider } from "./providers/BrandMapProvider";
-
-// (If you already wrap with your other providers globally, include them here too)
+import LocalMigrationBanner from "@/components/LocalMigrationBanner";
 
 export default function ClientProviders({
   children,
@@ -15,13 +15,18 @@ export default function ClientProviders({
 }) {
   return (
     <AuthProvider>
-      <CategoriesProvider>
-        <AliasesProvider>
-          <ReconcilerProvider>
-            <BrandMapProvider>{children}</BrandMapProvider>
-          </ReconcilerProvider>
-        </AliasesProvider>
-      </CategoriesProvider>
+      <HouseholdProvider>
+        <CategoriesProvider>
+          <AliasesProvider>
+            <ReconcilerProvider>
+              <BrandMapProvider>
+                <LocalMigrationBanner />
+                {children}
+              </BrandMapProvider>
+            </ReconcilerProvider>
+          </AliasesProvider>
+        </CategoriesProvider>
+      </HouseholdProvider>
     </AuthProvider>
   );
 }

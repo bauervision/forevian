@@ -1,5 +1,6 @@
 // /lib/aliases.ts
 import { stripAuthAndCard } from "./txEnrich";
+import { pushAliasesToCloud } from "./householdSync";
 
 if (typeof window !== "undefined")
   (window as any).__FOREVIAN_ALIASES_VER__ = "aliases-2025-09-10a";
@@ -25,6 +26,7 @@ export function writeAliases(rules: AliasRule[]) {
   try {
     localStorage.setItem(LS, JSON.stringify(rules));
   } catch {}
+  pushAliasesToCloud(rules);
 }
 
 export function applyAlias(desc: string): string | null {

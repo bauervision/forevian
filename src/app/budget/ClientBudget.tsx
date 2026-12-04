@@ -20,6 +20,11 @@ import CategoryManagerDialog from "@/components/CategoryManagerDialog";
 import { useAuthUID } from "@/lib/fx";
 import { useSelectedStatementId } from "@/lib/useClientSearchParams";
 import { useSummaryForMonth } from "@/lib/hooks/useSummaryForMonth";
+import {
+  CLOUD_SYNC_EVENT,
+  pushBudgetPrefsToCloud,
+  type CloudSyncArea,
+} from "@/lib/householdSync";
 // top imports
 
 /* ------------------------------------------------------------------ */
@@ -150,9 +155,9 @@ function isMandatoryCategory(catRaw: string, desc?: string) {
   return false;
 }
 
-/** slider persistence */
+/** slider persistence (with household cloud sync) */
 function usePersistedNumber(key: string, initial: number) {
-  const [val, setVal] = React.useState<number>(() => {
+  const [val, _setVal] = React.useState<number>(() => {
     try {
       const raw = localStorage.getItem(key);
       if (raw == null) return initial;
@@ -162,11 +167,38 @@ function usePersistedNumber(key: string, initial: number) {
       return initial;
     }
   });
+  const dirtyRef = React.useRef(false);
+
+  const setVal = React.useCallback((next: React.SetStateAction<number>) => {
+    dirtyRef.current = true;
+    _setVal(next);
+  }, []);
+
   React.useEffect(() => {
     try {
       localStorage.setItem(key, String(val));
     } catch {}
+    if (dirtyRef.current) {
+      dirtyRef.current = false;
+      pushBudgetPrefsToCloud();
+    }
   }, [key, val]);
+
+  React.useEffect(() => {
+    const onSync = (e: Event) => {
+      const area = (e as CustomEvent<{ area?: CloudSyncArea }>).detail?.area;
+      if (area !== "budgetPrefs" && area !== "all") return;
+      try {
+        const raw = localStorage.getItem(key);
+        if (raw == null) return;
+        const n = Number(raw);
+        if (Number.isFinite(n)) _setVal(n);
+      } catch {}
+    };
+    window.addEventListener(CLOUD_SYNC_EVENT, onSync);
+    return () => window.removeEventListener(CLOUD_SYNC_EVENT, onSync);
+  }, [key]);
+
   return [val, setVal] as const;
 }
 
@@ -438,7 +470,7 @@ export default function ClientBudgetPage() {
 
   /* ---------- Local include/exclude overrides for bill calendar ---------- */
   const BILL_OVR_KEY = "ui.budget.billOverrides";
-  const [billOverrides, setBillOverrides] = React.useState<
+  const [billOverrides, _setBillOverrides] = React.useState<
     Record<string, boolean>
   >(() => {
     try {
@@ -448,11 +480,35 @@ export default function ClientBudgetPage() {
       return {};
     }
   });
+  const billDirtyRef = React.useRef(false);
+  const setBillOverrides = React.useCallback(
+    (next: React.SetStateAction<Record<string, boolean>>) => {
+      billDirtyRef.current = true;
+      _setBillOverrides(next);
+    },
+    []
+  );
   React.useEffect(() => {
     try {
       localStorage.setItem(BILL_OVR_KEY, JSON.stringify(billOverrides));
     } catch {}
+    if (billDirtyRef.current) {
+      billDirtyRef.current = false;
+      pushBudgetPrefsToCloud();
+    }
   }, [billOverrides]);
+  React.useEffect(() => {
+    const onSync = (e: Event) => {
+      const area = (e as CustomEvent<{ area?: CloudSyncArea }>).detail?.area;
+      if (area !== "budgetPrefs" && area !== "all") return;
+      try {
+        const raw = localStorage.getItem(BILL_OVR_KEY);
+        if (raw) _setBillOverrides(JSON.parse(raw));
+      } catch {}
+    };
+    window.addEventListener(CLOUD_SYNC_EVENT, onSync);
+    return () => window.removeEventListener(CLOUD_SYNC_EVENT, onSync);
+  }, []);
 
   /* -------------------- Bills (from withdrawals) -------------------- */
   const bills = React.useMemo(() => {

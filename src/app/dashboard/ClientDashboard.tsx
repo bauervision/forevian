@@ -17,6 +17,7 @@ import {
   writeCurrentId,
   type StatementSnapshot,
 } from "@/lib/statements";
+import { CLOUD_SYNC_EVENT } from "@/lib/householdSync";
 import {
   useSelectedStatementId,
   useClientSearchParam,
@@ -179,6 +180,14 @@ export default function ClientDashboard() {
 
   const selectedFromUrl = useSelectedStatementId();
   const [effectiveId, setEffectiveId] = React.useState<string>("");
+  const [syncTick, setSyncTick] = React.useState(0);
+
+  React.useEffect(() => {
+    if (isDemo) return;
+    const onSync = () => setSyncTick((t) => t + 1);
+    window.addEventListener(CLOUD_SYNC_EVENT, onSync);
+    return () => window.removeEventListener(CLOUD_SYNC_EVENT, onSync);
+  }, [isDemo]);
 
   // Keep inputs in sync for totals calc
   const { inputs, setInputs } = useReconcilerSelectors();
@@ -197,7 +206,7 @@ export default function ClientDashboard() {
       router.replace(u.pathname + "?" + u.searchParams.toString());
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selectedFromUrl, isDemo]);
+  }, [selectedFromUrl, isDemo, syncTick]);
 
   // Sync inputs from the selected statement (for computeTotals' beginning balance)
   React.useEffect(() => {
@@ -209,7 +218,7 @@ export default function ClientDashboard() {
       totalDeposits: s.inputs?.totalDeposits ?? 0,
       totalWithdrawals: s.inputs?.totalWithdrawals ?? 0,
     });
-  }, [effectiveId, setInputs]);
+  }, [effectiveId, setInputs, syncTick]);
 
   const options = React.useMemo(() => {
     const idx = readIndex();
@@ -221,7 +230,8 @@ export default function ClientDashboard() {
         month: s.stmtMonth,
       }))
       .sort((a, b) => a.year - b.year || a.month - b.month);
-  }, [effectiveId]); // light refresh after selection changes
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [effectiveId, syncTick]); // light refresh after selection or cloud sync
 
   const [period, setPeriod] = React.useState<Period>("CURRENT");
 
@@ -230,7 +240,8 @@ export default function ClientDashboard() {
     return period === "YTD"
       ? buildRowsForYTD(effectiveId)
       : buildRowsForCurrent(effectiveId);
-  }, [effectiveId, period]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [effectiveId, period, syncTick]);
 
   // True Spend excludes Transfers, Debt, Cash Back
   const trueSpend = React.useMemo(() => {

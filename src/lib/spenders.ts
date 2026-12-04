@@ -1,13 +1,9 @@
 // src/lib/spenders.ts
 "use client";
 import { useState, useEffect, useMemo, useCallback, useRef } from "react";
-import {
-  useAuthUID,
-  userDoc,
-  setWithRev,
-  subscribeDoc,
-  debounce,
-} from "@/lib/fx";
+import { setWithRev, subscribeDoc, debounce } from "@/lib/fx";
+import { useHouseholdId } from "@/app/providers/HouseholdProvider";
+import { householdStateDocRef } from "@/lib/household";
 
 export type SpenderMap = Record<string, string>;
 
@@ -82,7 +78,7 @@ type RemoteDoc = {
 };
 
 export function useSpenders() {
-  const uid = useAuthUID();
+  const householdId = useHouseholdId();
 
   const [map, setMap] = useState<SpenderMap>({});
   const [singleUser, _setSingleUser] = useState<boolean>(false);
@@ -99,16 +95,16 @@ export function useSpenders() {
     _setSingleUser(initial.flags.singleUser);
     _setSetupComplete(initial.flags.setupComplete);
     localHydratedRef.current = true;
-    if (!uid) setReady(true);
-  }, [uid]);
+    if (!householdId) setReady(true);
+  }, [householdId]);
 
   useEffect(() => {
     remoteLoadedRef.current = false;
-    if (!uid) {
+    if (!householdId) {
       setReady(true);
       return;
     }
-    const ref = userDoc(uid, "settings", "spenders");
+    const ref = householdStateDocRef(householdId, "spenders");
     return subscribeDoc<RemoteDoc>(ref, (data) => {
       remoteLoadedRef.current = true;
       if (data) {
@@ -128,13 +124,13 @@ export function useSpenders() {
       }
       setReady(true);
     });
-  }, [uid]);
+  }, [householdId]);
 
   const saveRemote = useMemo(
     () =>
       debounce(async (payload: RemoteDoc) => {
-        if (!uid) return;
-        const ref = userDoc(uid, "settings", "spenders");
+        if (!householdId) return;
+        const ref = householdStateDocRef(householdId, "spenders");
         const safe: RemoteDoc = {
           map: payload.map ?? {},
           singleUser: !!payload.singleUser,
@@ -142,7 +138,7 @@ export function useSpenders() {
         };
         await setWithRev(ref, safe);
       }, 400),
-    [uid]
+    [householdId]
   );
 
   useEffect(() => {
@@ -150,11 +146,11 @@ export function useSpenders() {
     const flags: Flags = { singleUser, setupComplete };
     saveLocal(map, flags);
     // Only push to Firestore after initial remote snapshot has arrived AND user made a local edit
-    if (uid && remoteLoadedRef.current && dirtyRef.current) {
+    if (householdId && remoteLoadedRef.current && dirtyRef.current) {
       dirtyRef.current = false;
       saveRemote({ map, singleUser, setupComplete });
     }
-  }, [uid, map, singleUser, setupComplete, saveRemote]);
+  }, [householdId, map, singleUser, setupComplete, saveRemote]);
 
   // Use canon on set
   const setSpender = useCallback((last4: string, name: string) => {

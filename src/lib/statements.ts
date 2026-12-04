@@ -1,4 +1,9 @@
-// /lib/statements.ts (only the migration + helpers changed)
+// /lib/statements.ts
+import {
+  deleteStatementFromCloud,
+  pushStatementToCloud,
+} from "@/lib/householdSync";
+
 export type StatementSnapshot = {
   id: string;
   label: string;
@@ -105,6 +110,9 @@ export function upsertStatement(s: StatementSnapshot) {
   idx[s.id] = s;
   writeIndex(idx);
   writeCurrentId(s.id);
+  if (storagePrefix() === "real::") {
+    pushStatementToCloud(s);
+  }
 }
 export function removeStatement(id: string) {
   const idx = readIndex();
@@ -112,6 +120,9 @@ export function removeStatement(id: string) {
   writeIndex(idx);
   const cur = readCurrentId();
   if (cur === id) writeCurrentId(Object.keys(idx)[0] ?? "");
+  if (storagePrefix() === "real::") {
+    deleteStatementFromCloud(id);
+  }
 }
 
 // Add these helpers:

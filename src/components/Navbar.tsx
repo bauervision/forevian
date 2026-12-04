@@ -180,15 +180,19 @@ export default function Navbar() {
                   </Link>
                 ) : user ? (
                   <div className="flex items-center gap-2">
-                    <div className="flex items-center gap-2 px-2 py-1 rounded-md bg-white/5">
+                    <Link
+                      href="/profile"
+                      className="flex items-center gap-2 px-2.5 py-1 rounded-md bg-white/5 hover:bg-white/10 transition-colors"
+                      title="Household & Profile"
+                    >
                       <UserIcon className="h-4 w-4 text-cyan-300" />
                       <span className="text-sm text-white/90">
                         {user.email ?? "Account"}
                       </span>
-                    </div>
+                    </Link>
                     <button
                       onClick={() => signOut()}
-                      className="inline-flex items-center gap-1 px-3 py-1.5 rounded-md border border-red-500/40 text-red-300 hover:bg-red-900/20"
+                      className="inline-flex items-center gap-1 px-3 py-1.5 rounded-md border border-red-500/40 text-red-300 hover:bg-red-900/20 cursor-pointer"
                       title="Sign out"
                     >
                       <LogOut className="h-4 w-4" />
@@ -289,18 +293,29 @@ export default function Navbar() {
                   ))}
 
                   {/* Auth area */}
-                  <div className="pt-4">
+                  <div className="pt-4 flex flex-col items-end gap-3">
                     {loading ? null : user ? (
-                      <button
-                        onClick={() => {
-                          setOpen(false);
-                          signOut();
-                        }}
-                        className="inline-flex items-center gap-2 px-4 py-2 rounded-md border border-red-500/40 text-red-300 hover:bg-red-900/20"
-                      >
-                        <LogOut className="h-5 w-5" />
-                        <span className="text-lg">Sign out</span>
-                      </button>
+                      <>
+                        <NavLink
+                          href="/profile"
+                          active={isActive("/profile")}
+                          onClick={() => setOpen(false)}
+                          className="text-lg px-4 py-2 inline-flex items-center gap-2"
+                        >
+                          <UserIcon className="h-5 w-5" />
+                          Household &amp; Profile
+                        </NavLink>
+                        <button
+                          onClick={() => {
+                            setOpen(false);
+                            signOut();
+                          }}
+                          className="inline-flex items-center gap-2 px-4 py-2 rounded-md border border-red-500/40 text-red-300 hover:bg-red-900/20"
+                        >
+                          <LogOut className="h-5 w-5" />
+                          <span className="text-lg">Sign out</span>
+                        </button>
+                      </>
                     ) : (
                       <Link
                         href="/login"

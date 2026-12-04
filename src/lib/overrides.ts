@@ -1,4 +1,6 @@
 // /lib/overrides.ts
+import { pushOverridesToCloud } from "./householdSync";
+
 const LS_KEY = "txCategoryOverrides.v1";
 
 export type CatOverrideMap = Record<string, string>; // key -> category
@@ -24,4 +26,5 @@ export function writeOverride(k: string, category: string) {
   try {
     localStorage.setItem(LS_KEY, JSON.stringify(m));
   } catch {}
+  pushOverridesToCloud(m);
 }

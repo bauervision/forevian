@@ -8,9 +8,14 @@ service cloud.firestore {
     function notExpired(data) {
       return !('expiresAt' in data) || request.time < data.expiresAt;
     }
+    function isHouseholdMember(householdId) {
+      return isSignedIn()
+        && exists(/databases/$(database)/documents/households/$(householdId))
+        && request.auth.uid in get(/databases/$(database)/documents/households/$(householdId)).data.memberUids;
+    }
 
     /* ---------------- private user space ---------------- */
-    // Includes users/{uid}/summaries/{yyyy-MM} (owner-only)
+    // Stores users/{uid} pointer doc (activeHouseholdId) + legacy settings for one-time migration
     match /users/{uid} {
       allow read, write: if isOwner(uid);
 
@@ -19,36 +24,113 @@ service cloud.firestore {
       }
     }
 
+    /* ---------------- shared households ---------------- */
+    match /households/{householdId} {
+      allow read: if isSignedIn() && request.auth.uid in resource.data.memberUids;
+
+      allow create: if isSignedIn()
+        && request.resource.data.ownerUid == request.auth.uid
+        && request.resource.data.memberUids is list
+        && request.resource.data.memberUids.size() == 1
+        && request.auth.uid in request.resource.data.memberUids;
+
+      // Existing members may update household metadata; invited users may atomically
+      // append themselves to memberUids/members while redeeming an active invite.
+      allow update: if isSignedIn() && (
+        (
+          request.auth.uid in resource.data.memberUids
+          && request.resource.data.ownerUid == resource.data.ownerUid
+          && resource.data.ownerUid in request.resource.data.memberUids
+        ) || (
+          !(request.auth.uid in resource.data.memberUids)
+          && request.resource.data.lastInviteCode is string
+          && exists(/databases/$(database)/documents/householdInvites/$(request.resource.data.lastInviteCode))
+          && get(/databases/$(database)/documents/householdInvites/$(request.resource.data.lastInviteCode)).data.status == 'active'
+          && get(/databases/$(database)/documents/householdInvites/$(request.resource.data.lastInviteCode)).data.householdId == householdId
+          && request.time < get(/databases/$(database)/documents/householdInvites/$(request.resource.data.lastInviteCode)).data.expiresAt
+          && getAfter(/databases/$(database)/documents/householdInvites/$(request.resource.data.lastInviteCode)).data.status == 'redeemed'
+          && getAfter(/databases/$(database)/documents/householdInvites/$(request.resource.data.lastInviteCode)).data.redeemedByUid == request.auth.uid
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['memberUids', 'members', 'lastInviteCode', 'updatedAt'])
+          && request.resource.data.ownerUid == resource.data.ownerUid
+          && request.resource.data.memberUids.hasAll(resource.data.memberUids)
+          && request.resource.data.memberUids.size() == resource.data.memberUids.size() + 1
+          && request.auth.uid in request.resource.data.memberUids
+          && request.resource.data.members.diff(resource.data.members).affectedKeys().hasOnly([request.auth.uid])
+          && request.resource.data.members[request.auth.uid].role == 'member'
+        )
+      );
+
+      allow delete: if isSignedIn() && resource.data.ownerUid == request.auth.uid;
+
+      // Household statements & synced state docs (categories, rules, overrides, budget, etc.)
+      match /{subcollection}/{docId} {
+        allow read, write: if isHouseholdMember(householdId);
+      }
+    }
+
+    /* ---------------- household invite links ---------------- */
+    match /householdInvites/{code} {
+      // Single-doc lookup by unguessable invite code only (listing is restricted to creator)
+      allow get: if true;
+      allow list: if isSignedIn() && resource.data.createdByUid == request.auth.uid;
+
+      allow create: if isSignedIn()
+        && code.size() >= 16
+        && request.resource.data.createdByUid == request.auth.uid
+        && request.resource.data.householdId is string
+        && isHouseholdMember(request.resource.data.householdId)
+        && request.resource.data.status == 'active'
+        && request.resource.data.expiresAt is timestamp
+        && request.resource.data.expiresAt > request.time
+        && request.resource.data.expiresAt <= request.time + duration.value(14, 'd');
+
+      allow update: if isSignedIn() && (
+        // Household member revoking an invite
+        (
+          isHouseholdMember(resource.data.householdId)
+          && request.resource.data.householdId == resource.data.householdId
+          && request.resource.data.createdByUid == resource.data.createdByUid
+          && request.resource.data.expiresAt == resource.data.expiresAt
+          && request.resource.data.status == 'revoked'
+        ) || (
+          // Signed-in invitee atomically redeeming an active, unexpired invite
+          resource.data.status == 'active'
+          && request.time < resource.data.expiresAt
+          && request.resource.data.status == 'redeemed'
+          && request.resource.data.redeemedByUid == request.auth.uid
+          && request.resource.data.householdId == resource.data.householdId
+          && request.resource.data.createdByUid == resource.data.createdByUid
+          && request.resource.data.expiresAt == resource.data.expiresAt
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'redeemedByUid', 'redeemedAt'])
+        )
+      );
+
+      allow delete: if isSignedIn() && resource.data.createdByUid == request.auth.uid;
+    }
+
     /* ---------------- public shares ---------------- */
-match /shares/{id} {
-  function notExpired(data) {
-    return !('expiresAt' in data) || request.time < data.expiresAt;
-  }
+    match /shares/{id} {
+      allow read: if resource.data.disabled != true && notExpired(resource.data);
 
-  allow read: if resource.data.disabled != true && notExpired(resource.data);
+      // Create: must be owner; monthId shape; expiresAt within ~31 days ahead.
+      allow create: if isSignedIn()
+        && request.resource.data.ownerUid == request.auth.uid
+        && request.resource.data.monthId.matches('^\\d{4}-\\d{2}$')
+        && ('expiresAt' in request.resource.data)
+        && request.resource.data.expiresAt is timestamp
+        && request.resource.data.expiresAt <= request.time + duration.value(31, 'd')
+        && request.resource.data.expiresAt > request.time
+        && (!('disabled' in request.resource.data) || request.resource.data.disabled is bool);
 
-  // Create: must be owner; monthId shape; expiresAt within ~31 days ahead.
-  allow create: if isSignedIn()
-    && request.resource.data.ownerUid == request.auth.uid
-    && request.resource.data.monthId.matches('^\\d{4}-\\d{2}$')
-    && ('expiresAt' in request.resource.data)
-    && request.resource.data.expiresAt is timestamp
-    // no long-lived links: max 31 days from now
-    && request.resource.data.expiresAt <= request.time + duration.value(31, 'd')
-    // optional: also require not in the past
-    && request.resource.data.expiresAt > request.time
-    // disabled is a bool if present
-    && (!('disabled' in request.resource.data) || request.resource.data.disabled is bool);
+      // Update: only owner; expiresAt is immutable; allow toggling disabled.
+      allow update: if isSignedIn()
+        && resource.data.ownerUid == request.auth.uid
+        && request.resource.data.ownerUid == resource.data.ownerUid
+        && request.resource.data.monthId == resource.data.monthId
+        && (!('expiresAt' in request.resource.data) || request.resource.data.expiresAt == resource.data.expiresAt)
+        && (!('disabled' in request.resource.data) || request.resource.data.disabled is bool);
 
-  // Update/Delete: only owner; expiresAt is immutable; allow toggling disabled.
-  allow update, delete: if isSignedIn()
-    && resource.data.ownerUid == request.auth.uid
-    && request.resource.data.ownerUid == resource.data.ownerUid
-    && request.resource.data.monthId == resource.data.monthId
-    // lock expiresAt after creation (no extending)
-    && (!('expiresAt' in request.resource.data) || request.resource.data.expiresAt == resource.data.expiresAt)
-    && (!('disabled' in request.resource.data) || request.resource.data.disabled is bool);
-}
-
+      allow delete: if isSignedIn() && resource.data.ownerUid == request.auth.uid;
+    }
   }
 }

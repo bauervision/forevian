@@ -1,5 +1,5 @@
 "use client";
-import { useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { auth } from "@/lib/firebase";
 import {
   GoogleAuthProvider,
@@ -11,9 +11,18 @@ import {
 } from "firebase/auth";
 import { useRouter } from "next/navigation";
 import { useImportProfile } from "@/lib/import/store";
+import { useAuth } from "@/app/providers/AuthProvider";
+
+function getSafeNextPath(): string | null {
+  if (typeof window === "undefined") return null;
+  const raw = new URLSearchParams(window.location.search).get("next");
+  if (!raw || !raw.startsWith("/") || raw.startsWith("//")) return null;
+  return raw;
+}
 
 export default function Login() {
   const { profile } = useImportProfile();
+  const { user, loading: authLoading } = useAuth();
   const r = useRouter();
   const [email, setEmail] = useState("");
   const [pass, setPass] = useState("");
@@ -21,12 +30,39 @@ export default function Login() {
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
-  // Check redirect result once (covers mobile / popup-blocked cases)
-  // Optional: you could move this to a useEffect; keeping inline here for brevity.
-  const handlePostAuthRedirect = () => {
-    if (!profile) r.push("/onboarding");
-    else r.push("/dashboard");
-  };
+  const handlePostAuthRedirect = useCallback(() => {
+    const next = getSafeNextPath();
+    if (next) {
+      r.replace(next);
+      return;
+    }
+    if (!profile) r.replace("/onboarding");
+    else r.replace("/dashboard");
+  }, [profile, r]);
+
+  // Complete mobile / iOS Safari Google redirect sign-in on mount
+  useEffect(() => {
+    let active = true;
+    getRedirectResult(auth)
+      .then((res) => {
+        if (active && res?.user) {
+          handlePostAuthRedirect();
+        }
+      })
+      .catch((e: unknown) => {
+        if (active) setErr(friendlyAuthMessage(e));
+      });
+    return () => {
+      active = false;
+    };
+  }, [handlePostAuthRedirect]);
+
+  // If already signed in, leave /login automatically
+  useEffect(() => {
+    if (!authLoading && user) {
+      handlePostAuthRedirect();
+    }
+  }, [authLoading, user, handlePostAuthRedirect]);
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -51,17 +87,22 @@ export default function Login() {
     setErr(null);
     const provider = new GoogleAuthProvider();
     try {
-      // Try popup first
+      // Try popup first (works on desktop & most Android Chrome browsers)
       await signInWithPopup(auth, provider);
       handlePostAuthRedirect();
-    } catch {
-      // Fallback to redirect if popup blocked or COOP/extension issues
+    } catch (ePopup: unknown) {
+      const code =
+        typeof ePopup === "object" && ePopup !== null
+          ? String((ePopup as { code?: unknown }).code ?? "")
+          : "";
+      // If user explicitly closed the popup, don't force a redirect loop
+      if (code === "auth/popup-closed-by-user") {
+        setErr(friendlyAuthMessage(ePopup));
+        return;
+      }
+      // Fallback to redirect for iOS Safari / standalone PWA / popup-blocked environments
       try {
         await signInWithRedirect(auth, provider);
-        // After the redirect back, Firebase will complete and we can route.
-        // In practice, the page reloads; add this for safety if the environment doesn’t reload:
-        const res = await getRedirectResult(auth);
-        if (res?.user) handlePostAuthRedirect();
       } catch (eRedirect: unknown) {
         setErr(friendlyAuthMessage(eRedirect));
       }
@@ -101,7 +142,7 @@ export default function Login() {
           {err && <p className="text-red-400 text-sm">{err}</p>}
           <button
             disabled={busy}
-            className="w-full rounded-xl px-4 py-2 bg-cyan-500 text-slate-900 font-semibold hover:bg-cyan-400 disabled:opacity-60"
+            className="w-full rounded-xl px-4 py-2 bg-cyan-500 text-slate-900 font-semibold hover:bg-cyan-400 disabled:opacity-60 cursor-pointer"
           >
             {busy ? "..." : mode === "signin" ? "Sign in" : "Sign up"}
           </button>
@@ -147,9 +188,10 @@ export default function Login() {
         </button>
 
         <button
+          type="button"
           onClick={() => setMode((m) => (m === "signin" ? "signup" : "signin"))}
           disabled={busy}
-          className="mt-4 text-sm text-slate-300 underline"
+          className="mt-4 text-sm text-slate-300 underline cursor-pointer"
         >
           {mode === "signin" ? "Create an account" : "Have an account? Sign in"}
         </button>

@@ -2,13 +2,9 @@
 import { IconKey } from "@/lib/icons";
 import { brandLogoUrl } from "@/lib/brands/logoUrl";
 import React from "react";
-import {
-  useAuthUID,
-  userDoc,
-  setWithRev,
-  subscribeDoc,
-  debounce,
-} from "@/lib/fx";
+import { setWithRev, subscribeDoc, debounce } from "@/lib/fx";
+import { useHouseholdId } from "@/app/providers/HouseholdProvider";
+import { householdStateDocRef } from "@/lib/household";
 
 export type BrandRule = {
   id: string;
@@ -69,10 +65,12 @@ function saveRules(rules: BrandRule[]) {
 
 /* ---------- provider ---------- */
 export function BrandMapProvider({ children }: { children: React.ReactNode }) {
-  const uid = useAuthUID();
+  const householdId = useHouseholdId();
   const [rules, setRules] = React.useState<BrandRule[]>([]);
   const [version, setVersion] = React.useState(0);
   const [mounted, setMounted] = React.useState(false);
+  const remoteLoadedRef = React.useRef(false);
+  const dirtyRef = React.useRef(false);
 
   // init from localStorage only
   React.useEffect(() => {
@@ -135,36 +133,39 @@ export function BrandMapProvider({ children }: { children: React.ReactNode }) {
     [detect]
   );
 
-  /* ===== Firestore sync (permission-safe) ===== */
+  /* ===== Firestore sync (household-scoped, permission-safe) ===== */
 
   // 1) Debounced writer with cancel()
   const saveRemote = React.useMemo(() => {
     const d = debounce(async (list: BrandRule[]) => {
-      // guard inside the debounce too
-      if (!uid) return;
-      const ref = userDoc(uid, "settings", "brandRules");
+      if (!householdId) return;
+      const ref = householdStateDocRef(householdId, "brandRules");
       await setWithRev(ref, { rules: list });
     }, 700);
     return d;
-  }, [uid]);
+  }, [householdId]);
 
-  // cancel any pending write on uid change/unmount
+  // cancel any pending write on householdId change/unmount
   React.useEffect(() => {
     return () => {
       saveRemote.cancel?.();
     };
   }, [saveRemote]);
 
-  // 2) Bootstrap on sign-in (seed/pull once), then live-subscribe
+  // 2) Bootstrap on household ready (pull remote first; seed only if remote missing & local non-empty)
   React.useEffect(() => {
-    if (!uid) return; // signed out → no Firestore
+    remoteLoadedRef.current = false;
+    if (!householdId) return;
 
     let unsub = () => {};
+    let cancelled = false;
     (async () => {
-      const ref = userDoc(uid, "settings", "brandRules");
+      const ref = householdStateDocRef(householdId, "brandRules");
       try {
         const { getDoc } = await import("firebase/firestore");
         const snap = await getDoc(ref);
+        if (cancelled) return;
+        remoteLoadedRef.current = true;
         if (snap.exists()) {
           const remote = Array.isArray(snap.data().rules)
             ? (snap.data().rules as BrandRule[]).map(normalizeRule)
@@ -178,17 +179,19 @@ export function BrandMapProvider({ children }: { children: React.ReactNode }) {
             return same ? prev : remote;
           });
         } else {
-          // seed from local
           const seed = loadRules();
-          await setWithRev(ref, { rules: seed });
-          setRules(seed);
+          if (seed.length > 0) {
+            await setWithRev(ref, { rules: seed });
+            setRules(seed);
+          }
         }
       } catch (e) {
         console.debug("brandRules initial sync error", e);
       }
 
-      // live subscribe (cleaned on uid change or unmount)
+      if (cancelled) return;
       unsub = subscribeDoc<{ rules: BrandRule[]; rev: number }>(ref, (data) => {
+        remoteLoadedRef.current = true;
         if (!data) return;
         const remote = Array.isArray(data.rules)
           ? (data.rules as BrandRule[]).map(normalizeRule)
@@ -204,17 +207,22 @@ export function BrandMapProvider({ children }: { children: React.ReactNode }) {
       });
     })();
 
-    return () => unsub();
-  }, [uid]);
+    return () => {
+      cancelled = true;
+      unsub();
+    };
+  }, [householdId]);
 
-  // 3) Schedule debounced writes when signed in
+  // 3) Schedule debounced writes only after remote snapshot loaded AND user edited locally
   React.useEffect(() => {
-    if (!uid) return;
+    if (!householdId || !remoteLoadedRef.current || !dirtyRef.current) return;
+    dirtyRef.current = false;
     saveRemote(rules);
-  }, [uid, rules, saveRemote]);
+  }, [householdId, rules, saveRemote]);
 
   /* ===== mutations ===== */
   const upsertRule = React.useCallback((incoming: BrandRule) => {
+    dirtyRef.current = true;
     const nextRule = normalizeRule(incoming);
     setRules((prev) => {
       let i = prev.findIndex((r) => r.id === nextRule.id);
@@ -235,6 +243,7 @@ export function BrandMapProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const removeRule = React.useCallback((id: string) => {
+    dirtyRef.current = true;
     setRules((prev) => prev.filter((r) => r.id !== id));
     setVersion((v) => v + 1);
   }, []);

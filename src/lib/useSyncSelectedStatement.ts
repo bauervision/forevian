@@ -1,18 +1,26 @@
 // lib/useSyncSelectedStatement.ts
 "use client";
 
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { useSelectedStatementId } from "@/lib/useClientSearchParams";
 import { useReconcilerSelectors } from "@/app/providers/ReconcilerProvider";
 import { readIndex } from "@/lib/statements";
 import { readCatRules, applyCategoryRulesTo } from "@/lib/categoryRules";
 import { applyAlias } from "@/lib/aliases";
-import { normalizePageText, NORMALIZER_VERSION } from "@/lib/textNormalizer";
+import { normalizePageText } from "@/lib/textNormalizer";
 import { rebuildFromPages } from "@/lib/import/reconcile";
+import { CLOUD_SYNC_EVENT } from "@/lib/householdSync";
 
 export function useSyncSelectedStatement() {
   const selectedId = useSelectedStatementId() ?? "";
   const { setTransactions, setInputs } = useReconcilerSelectors();
+  const [syncTick, setSyncTick] = useState(0);
+
+  useEffect(() => {
+    const onSync = () => setSyncTick((t) => t + 1);
+    window.addEventListener(CLOUD_SYNC_EVENT, onSync);
+    return () => window.removeEventListener(CLOUD_SYNC_EVENT, onSync);
+  }, []);
 
   useEffect(() => {
     if (!selectedId) return;
@@ -48,5 +56,5 @@ export function useSyncSelectedStatement() {
 
     // nothing parsed yet
     setTransactions([]);
-  }, [selectedId, setInputs, setTransactions]);
+  }, [selectedId, setInputs, setTransactions, syncTick]);
 }

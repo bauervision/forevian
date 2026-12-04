@@ -1,4 +1,6 @@
 // lib/burn-utils.ts
+import { pushBurnPrefsToCloud } from "./householdSync";
+
 export type Tx = {
   id?: string;
   date?: string;
@@ -71,6 +73,7 @@ export function writeBurnExclusions(
     lsKeyTx(spender, statementId, period),
     JSON.stringify([...s])
   );
+  pushBurnPrefsToCloud();
 }
 
 export function readBurnExcludedCats(
@@ -100,6 +103,7 @@ export function writeBurnExcludedCats(
     lsKeyCats(spender, statementId, period),
     JSON.stringify([...s])
   );
+  pushBurnPrefsToCloud();
 }
 
 // base True-Spend-like eligibility
@@ -150,6 +154,7 @@ export function writeBurnTargetDaily(spender: string, value: number) {
     `forevian.burnTargetDaily.v1::${spender}`,
     String(value)
   );
+  pushBurnPrefsToCloud();
 }
 
 /**

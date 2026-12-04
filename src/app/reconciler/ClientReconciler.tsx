@@ -20,8 +20,10 @@ import {
   readCurrentId,
   writeCurrentId,
   upsertStatement,
+  removeStatement,
   type StatementSnapshot,
 } from "@/lib/statements";
+import { CLOUD_SYNC_EVENT } from "@/lib/householdSync";
 import { normalizePageText, NORMALIZER_VERSION } from "@/lib/textNormalizer";
 import { rebuildFromPages } from "@/lib/import/reconcile";
 import {
@@ -194,6 +196,49 @@ export default function ReconcilerPage() {
     booted.current = true;
   }, [isDemo, pathname, router, setInputs, setTransactions]);
 
+  // Live-refresh when Firestore sync updates statements/rules from another device
+  React.useEffect(() => {
+    if (isDemo) return;
+    const onCloudSync = () => {
+      const idx = readIndex();
+      setStatements(idx);
+      const list = Object.values(idx).sort(
+        (a, b) => b.stmtYear - a.stmtYear || b.stmtMonth - a.stmtMonth
+      );
+      const targetId =
+        (currentId && idx[currentId] ? currentId : "") ||
+        readCurrentId() ||
+        list[0]?.id ||
+        "";
+      if (!targetId || !idx[targetId]) {
+        setCurrentId("");
+        setTransactions([]);
+        return;
+      }
+      setCurrentId(targetId);
+      const s = idx[targetId];
+      setInputs({
+        beginningBalance: s.inputs?.beginningBalance ?? 0,
+        totalDeposits: s.inputs?.totalDeposits ?? 0,
+        totalWithdrawals: s.inputs?.totalWithdrawals ?? 0,
+      });
+      const rules = readCatRules();
+      let base: any[] = [];
+      if (Array.isArray(s.cachedTx) && s.cachedTx.length) base = s.cachedTx;
+      else if (Array.isArray(s.pagesRaw) && s.pagesRaw.length) {
+        const sanitized = (s.pagesRaw || []).map(normalizePageText);
+        const res = rebuildFromPages(sanitized, s.stmtYear, applyAlias);
+        base = res.txs;
+      }
+      const withRules = applyCategoryRulesTo(rules, base, applyAlias);
+      let normalized = withCanonicalCategories(withRules, { isDemo: false });
+      normalized = tagCashBackLine(normalized);
+      setTransactions(normalized);
+    };
+    window.addEventListener(CLOUD_SYNC_EVENT, onCloudSync);
+    return () => window.removeEventListener(CLOUD_SYNC_EVENT, onCloudSync);
+  }, [isDemo, currentId, setInputs, setTransactions]);
+
   // respond to URL ?statement changes (single source of truth)
   React.useEffect(() => {
     const sp = new URLSearchParams(
@@ -360,11 +405,8 @@ export default function ReconcilerPage() {
         (i >= 0 && i < keys.length - 1 ? keys[i + 1] : undefined) ??
         "";
 
-      delete idx[currentId];
-      localStorage.setItem(
-        "reconciler.statements.index.v2",
-        JSON.stringify(idx)
-      );
+      removeStatement(currentId);
+      setStatements(readIndex());
 
       if (nextId) {
         setCurrentId(nextId);

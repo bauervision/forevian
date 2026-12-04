@@ -1,6 +1,6 @@
 // /lib/polarityRules.ts
-// Lightweight, durable polarity rules (credit/debit) per user/profile.
-// Storage: localStorage, versioned. API mirrors your category rules style.
+// Lightweight, durable polarity rules (credit/debit) per household/profile.
+import { pushPolarityRulesToCloud } from "./householdSync";
 
 export type PolarityRule = {
   pattern: string; // regex source (no slashes), case-insensitive
@@ -31,6 +31,7 @@ function saveAll(map: RuleMap) {
   } catch {
     // ignore quota errors
   }
+  pushPolarityRulesToCloud(map);
 }
 
 // Scoping helper — pass a stable key for the user/profile.

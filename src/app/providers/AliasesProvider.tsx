@@ -4,8 +4,14 @@ import React, {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
 } from "react";
+import {
+  CLOUD_SYNC_EVENT,
+  pushMerchantAliasesToCloud,
+  type CloudSyncArea,
+} from "@/lib/householdSync";
 
 export type AliasRule = {
   id: string;
@@ -26,24 +32,59 @@ const Ctx = createContext<AliasesCtx | null>(null);
 
 export function AliasesProvider({ children }: { children: React.ReactNode }) {
   const [rules, setRulesState] = useState<AliasRule[]>([]);
+  const hydratedRef = useRef(false);
+  const dirtyRef = useRef(false);
 
-  useEffect(() => {
+  const loadLocal = React.useCallback(() => {
     try {
       const raw = localStorage.getItem(LS_KEY);
-      if (raw) setRulesState(JSON.parse(raw));
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed)) setRulesState(parsed);
+      }
     } catch {}
+    hydratedRef.current = true;
   }, []);
+
   useEffect(() => {
+    loadLocal();
+  }, [loadLocal]);
+
+  useEffect(() => {
+    const onSync = (e: Event) => {
+      const area = (e as CustomEvent<{ area?: CloudSyncArea }>).detail?.area;
+      if (area === "aliases" || area === "all") {
+        dirtyRef.current = false;
+        loadLocal();
+      }
+    };
+    window.addEventListener(CLOUD_SYNC_EVENT, onSync);
+    return () => window.removeEventListener(CLOUD_SYNC_EVENT, onSync);
+  }, [loadLocal]);
+
+  useEffect(() => {
+    if (!hydratedRef.current) return;
     try {
       localStorage.setItem(LS_KEY, JSON.stringify(rules));
     } catch {}
+    if (dirtyRef.current) {
+      dirtyRef.current = false;
+      pushMerchantAliasesToCloud(rules);
+    }
   }, [rules]);
 
-  const setRules = (r: AliasRule[]) => setRulesState(r);
-  const addRule = (r: Omit<AliasRule, "id">) =>
+  const setRules = (r: AliasRule[]) => {
+    dirtyRef.current = true;
+    setRulesState(r);
+  };
+  const addRule = (r: Omit<AliasRule, "id">) => {
+    dirtyRef.current = true;
     setRulesState((prev) => [{ id: crypto.randomUUID(), ...r }, ...prev]);
-  const removeRule = (id: string) =>
+  };
+  const removeRule = (id: string) => {
+    dirtyRef.current = true;
     setRulesState((prev) => prev.filter((x) => x.id !== id));
+  };
 
   function applyAlias(desc: string): string | null {
     const d = desc.toLowerCase();

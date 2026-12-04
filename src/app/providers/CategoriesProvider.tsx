@@ -4,6 +4,11 @@
 import * as React from "react";
 import { catToSlug } from "@/lib/slug";
 import { DEFAULT_CATEGORIES } from "@/lib/categories/defaults";
+import {
+  CLOUD_SYNC_EVENT,
+  pushCategoriesToCloud,
+  type CloudSyncArea,
+} from "@/lib/householdSync";
 
 export type Category = {
   id: string;
@@ -174,13 +179,11 @@ export function CategoriesProvider({
   children: React.ReactNode;
 }) {
   const [categories, _setCategories] = React.useState<Category[]>([]);
+  const hydratedRef = React.useRef(false);
+  const dirtyRef = React.useRef(false);
 
-  // Initial hydrate
-  React.useEffect(() => {
-    if (!isBrowser()) {
-      _setCategories([]);
-      return;
-    }
+  const loadFromLocal = React.useCallback(() => {
+    if (!isBrowser()) return;
 
     let next: Category[] | null = null;
 
@@ -214,23 +217,53 @@ export function CategoriesProvider({
       localStorage.setItem(LS_V3, JSON.stringify(next));
       localStorage.removeItem(LS_V2);
     } catch {}
+    hydratedRef.current = true;
   }, []);
 
-  // Persist on change
+  // Initial hydrate
+  React.useEffect(() => {
+    loadFromLocal();
+  }, [loadFromLocal]);
+
+  // Reload when Firestore sync updates categories remotely
   React.useEffect(() => {
     if (!isBrowser()) return;
+    const onSync = (e: Event) => {
+      const area = (e as CustomEvent<{ area?: CloudSyncArea }>).detail?.area;
+      if (area === "categories" || area === "all") {
+        dirtyRef.current = false;
+        loadFromLocal();
+      }
+    };
+    window.addEventListener(CLOUD_SYNC_EVENT, onSync);
+    return () => window.removeEventListener(CLOUD_SYNC_EVENT, onSync);
+  }, [loadFromLocal]);
+
+  // Persist on local change only after initial hydration
+  React.useEffect(() => {
+    if (!isBrowser() || !hydratedRef.current || categories.length === 0) return;
     try {
       localStorage.setItem(LS_V3, JSON.stringify(categories));
     } catch {}
+    if (dirtyRef.current) {
+      dirtyRef.current = false;
+      pushCategoriesToCloud(categories);
+    }
   }, [categories]);
 
   const setAll = React.useCallback((next: Category[]) => {
+    dirtyRef.current = true;
     _setCategories((prev) => {
       const sanitized = mergeIntoDefaults(next);
       if (
         prev.length === sanitized.length &&
         prev.every(
-          (p, i) => p.id === sanitized[i].id && p.slug === sanitized[i].slug
+          (p, i) =>
+            p.id === sanitized[i].id &&
+            p.slug === sanitized[i].slug &&
+            p.name === sanitized[i].name &&
+            p.icon === sanitized[i].icon &&
+            p.color === sanitized[i].color
         )
       ) {
         return prev;

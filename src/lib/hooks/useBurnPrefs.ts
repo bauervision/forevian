@@ -2,6 +2,7 @@
 "use client";
 import * as React from "react";
 import { readBurnExclusions, readBurnExcludedCats } from "@/lib/burn-utils";
+import { CLOUD_SYNC_EVENT } from "@/lib/householdSync";
 
 export function useBurnPrefs(
   spender: string,
@@ -19,7 +20,7 @@ export function useBurnPrefs(
     setCats(readBurnExcludedCats(spender, statementId, period));
   }, [spender, statementId, period, version]);
 
-  // listen for cross-tab or dialog updates (storage events)
+  // listen for cross-tab, dialog, or cloud-sync updates
   React.useEffect(() => {
     const onStorage = (e: StorageEvent) => {
       if (!e.key) return;
@@ -30,8 +31,13 @@ export function useBurnPrefs(
         setVersion((v) => v + 1);
       }
     };
+    const onCloudSync = () => setVersion((v) => v + 1);
     window.addEventListener("storage", onStorage);
-    return () => window.removeEventListener("storage", onStorage);
+    window.addEventListener(CLOUD_SYNC_EVENT, onCloudSync);
+    return () => {
+      window.removeEventListener("storage", onStorage);
+      window.removeEventListener(CLOUD_SYNC_EVENT, onCloudSync);
+    };
   }, []);
 
   return { txSet, catSet, refresh: () => setVersion((v) => v + 1) };

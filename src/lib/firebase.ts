@@ -1,7 +1,8 @@
 // src/lib/firebase.ts
 import { initializeApp, getApps, type FirebaseOptions } from "firebase/app";
-import { getAuth } from "firebase/auth";
+import { connectAuthEmulator, getAuth } from "firebase/auth";
 import {
+  connectFirestoreEmulator,
   getFirestore,
   initializeFirestore,
   persistentLocalCache,
@@ -62,5 +63,20 @@ function createFirestore(): Firestore {
 
 const db = createFirestore();
 const auth = getAuth(app);
+
+// Optional local Firebase Emulator wiring (reserved Forevian ports 4003 auth / 4004 firestore)
+if (
+  typeof window !== "undefined" &&
+  process.env.NEXT_PUBLIC_FIREBASE_USE_EMULATOR === "true"
+) {
+  const w = window as unknown as { __FOREVIAN_EMULATORS_CONNECTED__?: boolean };
+  if (!w.__FOREVIAN_EMULATORS_CONNECTED__) {
+    connectAuthEmulator(auth, "http://127.0.0.1:4003", {
+      disableWarnings: true,
+    });
+    connectFirestoreEmulator(db, "127.0.0.1", 4004);
+    w.__FOREVIAN_EMULATORS_CONNECTED__ = true;
+  }
+}
 
 export { app, db, auth };
