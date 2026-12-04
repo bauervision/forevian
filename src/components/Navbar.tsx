@@ -112,11 +112,11 @@ export default function Navbar() {
     <>
       {/* Top bar */}
       <nav
-        className={`fixed  top-0 left-0 right-0 z-40 transition-transform duration-200 ${
+        className={`fixed top-0 left-0 right-0 z-40 transition-transform duration-200 ${
           hidden ? "-translate-y-full" : "translate-y-0"
         }`}
       >
-        <div className="w-full bg-gray-950/80 backdrop-blur border-b border-gray-800">
+        <div className="w-full bg-gray-950/80 backdrop-blur border-b border-gray-800 pt-[env(safe-area-inset-top)]">
           <div className="mx-auto max-w-6xl h-14 px-4 flex items-center justify-between">
             {/* Brand */}
             <Link
