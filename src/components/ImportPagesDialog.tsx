@@ -6,8 +6,8 @@ import { CheckCircle2, FileText, FileUp, Loader2 } from "lucide-react";
 import { useAliases } from "@/app/providers/AliasesProvider";
 import type { TxRow } from "@/lib/types";
 import type {
-  ParsedCsvTransaction,
   ParsedStatementResponse,
+  ParsedStatementTransaction,
 } from "@/lib/import/serverParse";
 import { useImportProfile } from "@/lib/import/store";
 import {
@@ -348,11 +348,16 @@ export default function ImportStatementWizard({
   const [uploadBusy, setUploadBusy] = React.useState(false);
   const [uploadErr, setUploadErr] = React.useState<string | null>(null);
   const [dragActive, setDragActive] = React.useState(false);
-  const [csvRows, setCsvRows] = React.useState<ParsedCsvTransaction[]>([]);
+  const [csvRows, setCsvRows] = React.useState<ParsedStatementTransaction[]>(
+    []
+  );
   const [uploadInfo, setUploadInfo] = React.useState<{
     fileName: string;
     kind: "pdf" | "csv";
     count: number;
+    txCount: number;
+    parserMode?: "columns" | "lines" | "none";
+    exactMatch?: boolean;
     autoFilled: string[];
   } | null>(null);
 
@@ -533,6 +538,7 @@ export default function ImportStatementWizard({
   function addOrSavePage() {
     const cleaned = normalizePageText(currentDraft || "");
     if (!cleaned.trim()) return;
+    setCsvRows([]);
     setPages((ps) =>
       editingIndex === null
         ? [...ps, cleaned]
@@ -548,6 +554,7 @@ export default function ImportStatementWizard({
   }
 
   function removePage(i: number) {
+    setCsvRows([]);
     setPages((ps) => ps.filter((_, idx) => idx !== i));
     if (editingIndex === i) {
       setEditingIndex(null);
@@ -558,6 +565,7 @@ export default function ImportStatementWizard({
   }
 
   function clearAllPages() {
+    setCsvRows([]);
     setPages([]);
     setCurrentDraft("");
     setEditingIndex(null);
@@ -616,13 +624,16 @@ export default function ImportStatementWizard({
       if (json.kind === "pdf") {
         const normalized = json.pages.map((p) => normalizePageText(p));
         setPages(normalized);
-        setCsvRows([]);
+        setCsvRows(json.transactions ?? []);
         setCurrentDraft("");
         setEditingIndex(null);
         setUploadInfo({
           fileName: json.fileName,
           kind: "pdf",
           count: normalized.length,
+          txCount: json.transactions?.length ?? 0,
+          parserMode: json.parserMode,
+          exactMatch: json.reconciliation?.exactMatch,
           autoFilled: filled,
         });
       } else {
@@ -634,6 +645,7 @@ export default function ImportStatementWizard({
           fileName: json.fileName,
           kind: "csv",
           count: json.transactions.length,
+          txCount: json.transactions.length,
           autoFilled: filled,
         });
       }
@@ -651,7 +663,7 @@ export default function ImportStatementWizard({
 
   async function runParsing(
     explicitPages?: string[],
-    explicitCsvRows?: ParsedCsvTransaction[]
+    explicitCsvRows?: ParsedStatementTransaction[]
   ) {
     setBusy(true);
     setParseErr(null);
@@ -665,15 +677,23 @@ export default function ImportStatementWizard({
         return;
       }
 
+      // Track which rows have column-verified polarity from the PDF table
+      const columnLockedIds = new Set<string>();
       const rawRows: TxRow[] = activeCsv.length
-        ? activeCsv.map((r) => ({
-            id: r.id,
-            date: r.date,
-            description: r.description,
-            amount: r.amount,
-            cardLast4: r.cardLast4,
-            raw: r.raw,
-          }))
+        ? activeCsv.map((r) => {
+            if (r.polaritySource === "column") {
+              columnLockedIds.add(r.id);
+            }
+            return {
+              id: r.id,
+              date: r.date,
+              description: r.description,
+              amount: r.amount,
+              cardLast4: r.cardLast4,
+              user: r.user,
+              raw: r.raw,
+            };
+          })
         : rebuildFromPages(
             basePages.map((p) => normalizePageText(p)),
             stmtYear,
@@ -683,14 +703,10 @@ export default function ImportStatementWizard({
       const rules = readCatRules();
       const withRules = applyCategoryRulesTo(rules, rawRows, applyAlias);
 
-      const isDemo =
-        typeof window !== "undefined" &&
-        window.location.pathname.startsWith("/demo");
-
       const cleaned = withRules.map((t) => ({
         ...t,
         category: normalizeToCanonical(t.category, {
-          isDemo,
+          isDemo: false,
           description: t.description,
           merchant: (t as any).merchant || undefined,
           mcc: (t as any).mcc || undefined,
@@ -699,11 +715,14 @@ export default function ImportStatementWizard({
         cardLast4: last4OrNull(t.cardLast4) ?? undefined,
       }));
 
-      // 1) Apply PERSISTENT polarity rules, but bail out if they would flip too many rows.
+      // 1) Apply PERSISTENT polarity rules only to heuristic rows (never override column-verified PDF amounts)
       let rows = cleaned;
       try {
         const beforeSigns = cleaned.map((t) => ((t.amount ?? 0) >= 0 ? 1 : -1));
-        const applied = applyPolarityRulesTo(polarityRules, cleaned);
+        const applied = applyPolarityRulesTo(polarityRules, cleaned).map(
+          (row, idx) =>
+            row.id && columnLockedIds.has(row.id) ? cleaned[idx] : row
+        );
         const afterSigns = applied.map((t) => ((t.amount ?? 0) >= 0 ? 1 : -1));
 
         const flips = beforeSigns.reduce(
@@ -743,6 +762,7 @@ export default function ImportStatementWizard({
     if (!draft) return pages;
     const cleaned = normalizePageText(draft);
     const next = [...pages, cleaned];
+    setCsvRows([]);
     setPages(next);
     setCurrentDraft("");
     setEditingIndex(null);
@@ -975,13 +995,37 @@ export default function ImportStatementWizard({
                     <CheckCircle2 className="h-4 w-4 text-emerald-400 shrink-0 mt-0.5" />
                     <div>
                       <div className="font-medium">
-                        Loaded {uploadInfo.count}{" "}
-                        {uploadInfo.kind === "pdf"
-                          ? `page${uploadInfo.count === 1 ? "" : "s"}`
-                          : `transaction${uploadInfo.count === 1 ? "" : "s"}`}{" "}
-                        from{" "}
-                        <span className="font-mono">{uploadInfo.fileName}</span>
+                        {uploadInfo.kind === "pdf" ? (
+                          <>
+                            Loaded {uploadInfo.count}{" "}
+                            {`page${uploadInfo.count === 1 ? "" : "s"}`}
+                            {uploadInfo.txCount > 0
+                              ? ` · ${uploadInfo.txCount} transaction${
+                                  uploadInfo.txCount === 1 ? "" : "s"
+                                } parsed`
+                              : ""}{" "}
+                            from{" "}
+                            <span className="font-mono">
+                              {uploadInfo.fileName}
+                            </span>
+                          </>
+                        ) : (
+                          <>
+                            Loaded {uploadInfo.count}{" "}
+                            {`transaction${uploadInfo.count === 1 ? "" : "s"}`}{" "}
+                            from{" "}
+                            <span className="font-mono">
+                              {uploadInfo.fileName}
+                            </span>
+                          </>
+                        )}
                       </div>
+                      {uploadInfo.exactMatch && (
+                        <div className="text-cyan-300 mt-0.5">
+                          Exact match with statement deposits &amp; withdrawals
+                          totals
+                        </div>
+                      )}
                       {uploadInfo.autoFilled.length > 0 && (
                         <div className="text-emerald-300/90 mt-0.5">
                           Auto-filled: {uploadInfo.autoFilled.join(" · ")}
@@ -993,14 +1037,7 @@ export default function ImportStatementWizard({
                     variant="primary"
                     onClick={() => {
                       setStep(3);
-                      setTimeout(
-                        () =>
-                          runParsing(
-                            uploadInfo.kind === "pdf" ? pages : [],
-                            uploadInfo.kind === "csv" ? csvRows : []
-                          ),
-                        0
-                      );
+                      setTimeout(() => runParsing(pages, csvRows), 0);
                     }}
                     className="shrink-0"
                   >
@@ -1133,14 +1170,7 @@ export default function ImportStatementWizard({
                   variant="primary"
                   onClick={() => {
                     setStep(3);
-                    setTimeout(
-                      () =>
-                        runParsing(
-                          uploadInfo.kind === "pdf" ? pages : [],
-                          uploadInfo.kind === "csv" ? csvRows : []
-                        ),
-                      0
-                    );
+                    setTimeout(() => runParsing(pages, csvRows), 0);
                   }}
                 >
                   Review &amp; Reconcile →
@@ -1171,8 +1201,9 @@ export default function ImportStatementWizard({
             </div>
             {csvRows.length > 0 && (
               <div className="rounded-xl border border-emerald-500/40 bg-emerald-950/30 px-3 py-2 text-xs text-emerald-200">
-                CSV loaded with {csvRows.length} structured transactions ready
-                for Step 3.
+                {uploadInfo?.kind === "pdf"
+                  ? `PDF parsed with ${csvRows.length} column-verified transactions ready for Step 3 (editing pages below switches to text-paste parsing).`
+                  : `CSV loaded with ${csvRows.length} structured transactions ready for Step 3.`}
               </div>
             )}
 

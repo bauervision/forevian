@@ -58,12 +58,17 @@ const AMT_IN_DESC_RX = /\$?\s*([0-9]{1,3}(?:,[0-9]{3})*(?:\.\d{2}))\b/g;
 
 // sections/headers we never treat as transactions
 const SECTION_HEADER_RX =
-  /^(Beginning balance on|Ending balance on|Deposits\/Additions|Withdrawals\/Subtractions|Account\s+summary|Daily\s+(ending|ledger)\s+balance|Page\s+\d+\s+of\s+\d+|Fee\s+period)/i;
+  /^(Beginning balance on|Ending balance on|Deposits\/Additions|Withdrawals\/Subtractions|Deposits\s+and\s+Additions|Withdrawals\s+and\s+Subtractions|Account\s+summary|Daily\s+(ending|ledger)\s+balance|Page\s+\d+\s+of\s+\d+|Fee\s+period|Totals\b|Date\s+(?:Check\s+Number\s+)?Description|Transaction\s+history|Account\s+number\s*:)/i;
+
+const NON_TX_SECTION_RX =
+  /^(Monthly\s+service\s+fee\s+summary|Summary\s+of\s+checks\s+written|Account\s+transaction\s+fees\s+summary|Worksheet\s+to\s+balance|Important\s+Account\s+Information|General\s+statement\s+policies|Daily\s+(?:ending|ledger)\s+balance)/i;
+
+const TX_SECTION_START_RX =
+  /^(Transaction\s+history|Date\s+(?:Check\s+Number\s+)?Description)/i;
 
 const DATE_AT_START = /^\d{1,2}\/\d{1,2}\b/;
 const IS_DATE_SOLO = /^\d{1,2}\/\d{1,2}\s*$/;
 
-const PURCHASE_RX = /Purchase\s+authorized\s+on/i;
 const CASHBACK_RX = /Purchase\s+with\s+Cash\s*Back\b/i;
 
 // deposit vs withdrawal hints
@@ -96,9 +101,15 @@ function parseIsoFromMmdd(stmtYear: number, mmdd: string) {
 }
 
 function pickInlineAmountFromDescriptor(desc: string): number | null {
+  // Ignore embedded "$ 60.00" inside "Purchase with Cash Back $ 60.00"
+  const scrubbed = desc.replace(
+    /cash\s*back\s*\$?\s*(?:[0-9]{1,3}(?:,[0-9]{3})*|[0-9]+)(?:\.\d{2})?/gi,
+    "cash back"
+  );
+  AMT_IN_DESC_RX.lastIndex = 0;
   let m: RegExpExecArray | null;
   let last: RegExpExecArray | null = null;
-  while ((m = AMT_IN_DESC_RX.exec(desc)) !== null) last = m;
+  while ((m = AMT_IN_DESC_RX.exec(scrubbed)) !== null) last = m;
   if (!last) return null;
   const amtStr = (last[1] || "").replace(/,/g, "");
   const n = parseFloat(amtStr);
@@ -137,6 +148,8 @@ export function rebuildFromPages(
 ): { txs: TxRow[] } {
   const rows: ParsedLine[] = [];
 
+  let skipSection = false;
+
   pagesRaw.forEach((raw) => {
     const L = raw
       .split(/\r?\n/)
@@ -148,6 +161,16 @@ export function rebuildFromPages(
     for (let i = 0; i < L.length; i++) {
       const line = L[i];
 
+      if (TX_SECTION_START_RX.test(line)) {
+        skipSection = false;
+        continue;
+      }
+      if (NON_TX_SECTION_RX.test(line)) {
+        skipSection = true;
+        continue;
+      }
+      if (skipSection) continue;
+
       // Skip section headers entirely
       if (SECTION_HEADER_RX.test(line)) continue;
 
@@ -157,51 +180,109 @@ export function rebuildFromPages(
         continue;
       }
 
-      // If a purchase-style descriptor starts with a date, extract it
+      // Skip bare amount-only leftovers
+      if (AMT_ONLY.test(line)) continue;
+
+      // If ANY transaction line starts with MM/DD, extract & update current date
       let descriptor = line;
       let dispDate: string | null = curDateIso
-        ? (curDateIso.slice(5) as any)
+        ? curDateIso.slice(5).replace("-", "/")
         : null;
 
-      if (DATE_AT_START.test(line) && PURCHASE_RX.test(line)) {
+      if (DATE_AT_START.test(line)) {
         const md = line.match(/^\d{1,2}\/\d{1,2}/)![0];
         curDateIso = parseIsoFromMmdd(stmtYear, md);
         dispDate = md;
         descriptor = line.replace(/^\d{1,2}\/\d{1,2}\s+/, "");
       }
 
-      // Find a *following* amount-only line (typical bank layout)
+      // Find a *following* amount-only line (typical bank layout) AND collect continuation lines
       let amount: number | null = null;
       let amtIdx: number | null = null;
       let hasBalanceNext = false;
+      let lastConsumedIdx = i;
+      const contParts: string[] = [];
 
-      for (let j = i + 1; j < L.length; j++) {
-        const s = L[j];
-        if (
-          IS_DATE_SOLO.test(s) ||
-          DATE_AT_START.test(s) ||
-          SECTION_HEADER_RX.test(s)
-        )
-          break;
+      // First check if this line already carries an inline amount
+      const inlineAmt = pickInlineAmountFromDescriptor(descriptor);
 
-        if (AMT_ONLY.test(s)) {
-          amount = Number(s.replace(/[^0-9.]/g, ""));
-          amtIdx = j;
+      if (inlineAmt != null) {
+        amount = inlineAmt;
+        // Strip the trailing inline amount from descriptor so Merchant text stays clean
+        descriptor = descriptor
+          .replace(
+            /\s+[-−]?\(?\$?\s*[0-9]{1,3}(?:,[0-9]{3})*(?:\.\d{2})\)?\s*$/,
+            ""
+          )
+          .trim();
 
-          // If the very next line is also an amount-only, it's almost always the running balance → skip it
-          if (j + 1 < L.length && AMT_ONLY.test(L[j + 1]))
-            hasBalanceNext = true;
-          break;
+        // Collect trailing continuation lines (e.g. "VIRGINIA BEACH VA S385... Card 5280")
+        for (let j = i + 1; j < L.length; j++) {
+          const s = L[j];
+          if (
+            IS_DATE_SOLO.test(s) ||
+            DATE_AT_START.test(s) ||
+            SECTION_HEADER_RX.test(s) ||
+            NON_TX_SECTION_RX.test(s) ||
+            AMT_ONLY.test(s) ||
+            pickInlineAmountFromDescriptor(s) != null
+          ) {
+            break;
+          }
+          contParts.push(s);
+          lastConsumedIdx = j;
+        }
+      } else {
+        for (let j = i + 1; j < L.length; j++) {
+          const s = L[j];
+          if (
+            IS_DATE_SOLO.test(s) ||
+            DATE_AT_START.test(s) ||
+            SECTION_HEADER_RX.test(s) ||
+            NON_TX_SECTION_RX.test(s)
+          ) {
+            break;
+          }
+
+          if (AMT_ONLY.test(s)) {
+            amount = Number(s.replace(/[^0-9.]/g, ""));
+            amtIdx = j;
+            lastConsumedIdx = j;
+
+            // If the very next line is also an amount-only, it's almost always the running balance → skip it
+            if (j + 1 < L.length && AMT_ONLY.test(L[j + 1])) {
+              hasBalanceNext = true;
+              lastConsumedIdx = j + 1;
+            }
+            break;
+          }
+
+          const nestedInline = pickInlineAmountFromDescriptor(s);
+          if (nestedInline != null) {
+            amount = nestedInline;
+            const stripped = s
+              .replace(
+                /\s+[-−]?\(?\$?\s*[0-9]{1,3}(?:,[0-9]{3})*(?:\.\d{2})\)?\s*$/,
+                ""
+              )
+              .trim();
+            if (stripped) contParts.push(stripped);
+            lastConsumedIdx = j;
+            break;
+          }
+
+          contParts.push(s);
+          lastConsumedIdx = j;
         }
       }
 
-      // Inline amount fallback — ONLY within this descriptor line (never look at neighbors)
-      if (amount == null) {
-        const n = pickInlineAmountFromDescriptor(descriptor);
-        if (n != null) amount = n;
+      if (contParts.length) {
+        descriptor = `${descriptor} ${contParts.join(" ")}`
+          .replace(/\s+/g, " ")
+          .trim();
       }
 
-      // Cash back split (kept as-is)
+      // Cash back split (kept as-is, now with full multi-line description & Card last4 intact!)
       if (CASHBACK_RX.test(descriptor) && amount != null) {
         const cbM = descriptor.match(
           /cash\s*back\s*\$?\s*([0-9]{1,3}(?:,[0-9]{3})*(?:\.\d{2})?)/i
@@ -234,7 +315,8 @@ export function rebuildFromPages(
           });
         }
 
-        if (amtIdx != null) i = amtIdx + (hasBalanceNext ? 1 : 0);
+        i =
+          amtIdx != null ? amtIdx + (hasBalanceNext ? 1 : 0) : lastConsumedIdx;
         continue;
       }
 
@@ -282,7 +364,7 @@ export function rebuildFromPages(
         parseNotes: [],
       });
 
-      if (amtIdx != null) i = amtIdx + (hasBalanceNext ? 1 : 0);
+      i = amtIdx != null ? amtIdx + (hasBalanceNext ? 1 : 0) : lastConsumedIdx;
     }
   });
 

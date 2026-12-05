@@ -1,7 +1,7 @@
 // /lib/textNormalize.ts
 const INVIS = /[\u200E\u200F\u202A-\u202E\u2066-\u2069]/g; // bidi/invisible
 const NBSP = /\u00A0/g;
-export const NORMALIZER_VERSION = 2; // bump this whenever normalizePageText logic changes
+export const NORMALIZER_VERSION = 3; // bump this whenever normalizePageText logic changes
 
 export function normalizePageText(raw: string): string {
   if (!raw) return "";
@@ -34,10 +34,15 @@ export function sanitizeLine(line: string): string {
 const AMOUNT_SRC = String.raw`[+-]?(?:\d{1,3}(?:,\d{3})*|\d+)(?:\.\d{2})|\((?:\d{1,3}(?:,\d{3})*|\d+)(?:\.\d{2})\)`;
 const AMOUNT_RX = new RegExp(AMOUNT_SRC, "g");
 
-// NEW: strip a trailing running balance amount if a line contains 2+ amounts
+// Strip a trailing running balance amount if a line contains 2+ transaction/balance amounts,
+// while protecting "Cash Back $ 60.00 ... 161.13" lines from losing their actual withdrawal amount.
 export function stripTrailingRunningBalance(line: string): string {
   if (!line) return line;
-  const matches = line.match(AMOUNT_RX);
+  const withoutCashbackAmt = line.replace(
+    /cash\s*back\s*\$?\s*(?:[0-9]{1,3}(?:,[0-9]{3})*|[0-9]+)(?:\.\d{2})?/gi,
+    "cash back"
+  );
+  const matches = withoutCashbackAmt.match(AMOUNT_RX);
   if (!matches || matches.length < 2) return line;
 
   // Remove exactly ONE trailing amount, with optional balance-ish label
