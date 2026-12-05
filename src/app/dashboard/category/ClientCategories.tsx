@@ -6,7 +6,6 @@ import { usePathname, useRouter } from "next/navigation";
 import ProtectedRoute from "@/components/ProtectedRoute";
 import StatementSwitcher from "@/components/StatementSwitcher";
 import CategoryManagerDialog from "@/components/CategoryManagerDialog";
-import DemoCategoriesTips from "@/components/DemoCategoriesTips";
 
 import { useReconcilerSelectors } from "@/app/providers/ReconcilerProvider";
 import { Category, useCategories } from "@/app/providers/CategoriesProvider";
@@ -22,7 +21,6 @@ import { applyAlias } from "@/lib/aliases";
 import { useSelectedStatementId } from "@/lib/useClientSearchParams";
 import { useSyncSelectedStatement } from "@/lib/useSyncSelectedStatement";
 import { catToSlug } from "@/lib/slug";
-import { demoCategoryHref } from "@/app/demo/slug-helpers";
 
 import {
   ShoppingCart,
@@ -519,13 +517,11 @@ export default function ClientCategories() {
               const accent = accentFor(cat.name);
               const slug = catToSlug(cat.name);
 
-              const href = isDemo
-                ? demoCategoryHref(slug, effectiveId)
-                : `/dashboard/category/${encodeURIComponent(slug)}${
-                    effectiveId
-                      ? `?statement=${encodeURIComponent(effectiveId)}`
-                      : ""
-                  }`;
+              const href = `/dashboard/category/${encodeURIComponent(slug)}${
+                effectiveId
+                  ? `?statement=${encodeURIComponent(effectiveId)}`
+                  : ""
+              }`;
 
               return (
                 <li key={cat.name} className="group">
@@ -576,8 +572,6 @@ export default function ClientCategories() {
           onClose={() => setOpenMgr(false)}
         />
       )}
-
-      <DemoCategoriesTips />
 
       {/* -------- Print Layout (only visible during print) -------- */}
       <style jsx global>{`

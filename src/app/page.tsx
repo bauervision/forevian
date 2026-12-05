@@ -6,7 +6,6 @@ import Link from "next/link";
 import { useAuthUID } from "@/lib/fx";
 import {
   FileDown,
-  Wand2,
   Network,
   Tags,
   Receipt,
@@ -100,18 +99,29 @@ export default function Home() {
       {/* <HeroCTA /> */}
 
       <div className="mt-8 flex flex-col sm:flex-row gap-3">
-        <Link
-          href="/login"
-          className="rounded-xl px-5 py-3 bg-cyan-500 text-slate-900 font-semibold hover:bg-cyan-400"
-        >
-          Sign in / Join
-        </Link>
-        <Link
-          href="/demo"
-          className="rounded-xl px-5 py-3 border border-slate-600 hover:bg-slate-900/50"
-        >
-          Try the live demo
-        </Link>
+        {uid ? (
+          <>
+            <Link
+              href="/dashboard"
+              className="rounded-xl px-5 py-3 bg-cyan-500 text-slate-900 font-semibold hover:bg-cyan-400"
+            >
+              Open Dashboard
+            </Link>
+            <Link
+              href="/reconciler"
+              className="rounded-xl px-5 py-3 border border-slate-600 hover:bg-slate-900/50"
+            >
+              Go to Reconciler
+            </Link>
+          </>
+        ) : (
+          <Link
+            href="/login"
+            className="rounded-xl px-5 py-3 bg-cyan-500 text-slate-900 font-semibold hover:bg-cyan-400"
+          >
+            Sign in / Join
+          </Link>
+        )}
       </div>
 
       {/* KPIs */}
@@ -133,21 +143,21 @@ export default function Home() {
         <ul className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 sm:gap-4">
           {/* Row 1 */}
           <Feature
-            href="/demo/dashboard"
+            href="/dashboard"
             title="Visual dashboard"
             desc="Top categories, spend by spender, and quick links into deep-dives."
             Icon={LayoutDashboard}
             accent="from-cyan-600/20 to-cyan-500/5 border-cyan-500"
           />
           <Feature
-            href="/demo/budget"
+            href="/budget"
             title="Budgets you can tune"
             desc="Set monthly targets and see where you stand instantly."
             Icon={Receipt}
             accent="from-emerald-600/20 to-emerald-500/5 border-emerald-500"
           />
           <Feature
-            href="/demo/trend"
+            href="/trends"
             title="Trends & insights"
             desc="See spending patterns and month-over-month changes at a glance."
             Icon={TrendingUp}
@@ -156,21 +166,21 @@ export default function Home() {
 
           {/* Row 2: the what */}
           <Feature
-            href="/demo/dashboard/category"
+            href="/dashboard/category"
             title="Categories you control"
             desc="Manage categories (including groups like Amazon) and drill into details."
             Icon={Tags}
             accent="from-pink-600/20 to-pink-500/5 border-pink-500"
           />
           <Feature
-            href="/demo/dashboard/category"
+            href="/dashboard/category"
             title="Brand logos & icons"
             desc="Auto-infer logos, or choose a custom icon per merchant with one click."
             Icon={Images}
             accent="from-fuchsia-600/20 to-fuchsia-500/5 border-fuchsia-500"
           />
           <Feature
-            href="/demo/reconciler"
+            href="/reconciler"
             title="Rules & aliases"
             desc="Normalize messy merchant text and auto-apply categories using your rules."
             Icon={Network}
@@ -179,23 +189,23 @@ export default function Home() {
 
           {/* Row 3: the how */}
           <Feature
-            href="/demo/reconciler"
+            href="/reconciler"
             title="Fast imports & reconciliation"
-            desc="Paste or upload statements, adjust inputs, and lock your monthly statement."
+            desc="Upload PDF/CSV statements or paste pages, adjust inputs, and lock your monthly statement."
             Icon={FileDown}
             accent="from-amber-600/20 to-amber-500/5 border-amber-500"
           />
           <Feature
-            href="/demo/dashboard"
+            href="/dashboard"
             title="Spender breakdown"
             desc="See spend split across Husband, Wife, and Joint purchases."
             Icon={User}
             accent="from-violet-600/20 to-violet-500/5 border-violet-500"
           />
           <Feature
-            href="/demo/dashboard"
-            title="Local-first & private"
-            desc="Runs entirely in your browser; no login, no cloud writes."
+            href="/profile"
+            title="Private & cloud-synced"
+            desc="No bank login required — import statements directly and sync privately across your household."
             Icon={Cloud}
             accent="from-teal-600/20 to-teal-500/5 border-teal-500"
           />
@@ -207,7 +217,10 @@ export default function Home() {
         <h2 className="text-xl font-semibold mb-3 text-center">How it works</h2>
         <ol className="grid grid-cols-1 md:grid-cols-5 gap-3 sm:gap-4">
           {[
-            { t: "Paste statement", d: "Drop in your monthly pages." },
+            {
+              t: "Import statement",
+              d: "Upload a PDF/CSV or paste monthly pages.",
+            },
             {
               t: "Parse & clean",
               d: "We normalize merchants & split cash back.",
@@ -234,7 +247,7 @@ export default function Home() {
         <div className="mt-6 text-center">
           {uid ? (
             <Link
-              href="/demo/reconciler"
+              href="/reconciler"
               className="inline-flex items-center gap-2 rounded-xl px-5 py-3 bg-cyan-500 text-slate-900 font-semibold hover:bg-cyan-400"
             >
               Start reconciling <ArrowRight className="h-5 w-5" />

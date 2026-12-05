@@ -44,7 +44,6 @@ import { tagCashBackLine, isCashBackLine } from "@/helpers/reconciler/cashback";
 import { merchantTokenSet, anyIntersect } from "@/helpers/reconciler/tokenizer";
 import { buildDisambiguatorPhrases } from "@/helpers/reconciler/disambiguators";
 import { bulkApplyOverrideAcrossAllStatements } from "@/helpers/reconciler/reconciler-bulk";
-import DemoSeeder from "@/helpers/reconciler/demo-seeder";
 import { ToolbarButton } from "@/helpers/reconciler/ui";
 
 /* ----------------------------- small UI helpers ---------------------------- */
@@ -107,9 +106,6 @@ export default function ReconcilerPage() {
   // Toast + row highlight (restored)
   const [liveMsg, setLiveMsg] = React.useState<string>("");
   const [flashIds, setFlashIds] = React.useState<Set<string>>(new Set());
-
-  // Mount demo seeder only on /demo
-  const DemoMount = isDemo ? <DemoSeeder /> : <></>;
 
   // bootstrap once
   const booted = React.useRef(false);
@@ -465,8 +461,6 @@ export default function ReconcilerPage() {
 
   return (
     <ProtectedRoute>
-      {DemoMount}
-
       <div className="mx-auto max-w-6xl p-4 sm:p-6 space-y-6">
         <div className="flex items-center gap-3">
           <h1 className="text-2xl font-bold">Reconciler</h1>

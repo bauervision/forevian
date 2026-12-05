@@ -6,7 +6,6 @@ import { CategoriesProvider } from "./providers/CategoriesProvider";
 import { AliasesProvider } from "./providers/AliasesProvider";
 import { ReconcilerProvider } from "./providers/ReconcilerProvider";
 import { BrandMapProvider } from "./providers/BrandMapProvider";
-import LocalMigrationBanner from "@/components/LocalMigrationBanner";
 import InstallAppPrompt from "@/components/InstallAppPrompt";
 
 export default function ClientProviders({
@@ -21,7 +20,6 @@ export default function ClientProviders({
           <AliasesProvider>
             <ReconcilerProvider>
               <BrandMapProvider>
-                <LocalMigrationBanner />
                 {children}
                 <InstallAppPrompt />
               </BrandMapProvider>

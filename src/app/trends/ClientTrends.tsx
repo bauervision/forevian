@@ -28,7 +28,6 @@ import {
   Sparkles,
 } from "lucide-react";
 import { usePathname } from "next/navigation";
-import DemoTrendsTips from "@/components/DemoTrendsTips";
 
 /* ------------------------ types & utils ------------------------ */
 
@@ -472,8 +471,6 @@ export default function ClientTrendsPage() {
           )}
         </section>
       </div>
-
-      <DemoTrendsTips />
     </ProtectedRoute>
   );
 }

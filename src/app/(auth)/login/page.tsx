@@ -1,5 +1,6 @@
 "use client";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import Link from "next/link";
 import { auth } from "@/lib/firebase";
 import {
   GoogleAuthProvider,
@@ -21,48 +22,52 @@ function getSafeNextPath(): string | null {
 }
 
 export default function Login() {
-  const { profile } = useImportProfile();
+  const { profile, ready: profileReady } = useImportProfile();
   const { user, loading: authLoading } = useAuth();
   const r = useRouter();
+  const redirectedRef = useRef(false);
   const [email, setEmail] = useState("");
   const [pass, setPass] = useState("");
   const [mode, setMode] = useState<"signin" | "signup">("signin");
   const [err, setErr] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
-  const handlePostAuthRedirect = useCallback(() => {
+  const getTargetPath = useCallback(() => {
     const next = getSafeNextPath();
-    if (next) {
-      r.replace(next);
-      return;
-    }
-    if (!profile) r.replace("/onboarding");
-    else r.replace("/dashboard");
-  }, [profile, r]);
+    if (next && next !== "/login") return next;
+    return profile ? "/dashboard" : "/onboarding";
+  }, [profile]);
+
+  const navigateAfterAuth = useCallback(() => {
+    if (redirectedRef.current) return;
+    redirectedRef.current = true;
+    const target = getTargetPath();
+    r.replace(target);
+    // Safety fallback in case an interrupted dev/transition soft-nav stalls on /login
+    window.setTimeout(() => {
+      if (window.location.pathname === "/login") {
+        window.location.replace(target);
+      }
+    }, 1500);
+  }, [getTargetPath, r]);
 
   // Complete mobile / iOS Safari Google redirect sign-in on mount
   useEffect(() => {
     let active = true;
-    getRedirectResult(auth)
-      .then((res) => {
-        if (active && res?.user) {
-          handlePostAuthRedirect();
-        }
-      })
-      .catch((e: unknown) => {
-        if (active) setErr(friendlyAuthMessage(e));
-      });
+    getRedirectResult(auth).catch((e: unknown) => {
+      if (active) setErr(friendlyAuthMessage(e));
+    });
     return () => {
       active = false;
     };
-  }, [handlePostAuthRedirect]);
+  }, []);
 
-  // If already signed in, leave /login automatically
+  // Once signed in and local profile check has run, leave /login once
   useEffect(() => {
-    if (!authLoading && user) {
-      handlePostAuthRedirect();
+    if (!authLoading && user && profileReady) {
+      navigateAfterAuth();
     }
-  }, [authLoading, user, handlePostAuthRedirect]);
+  }, [authLoading, user, profileReady, navigateAfterAuth]);
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -74,7 +79,7 @@ export default function Login() {
       } else {
         await createUserWithEmailAndPassword(auth, email, pass);
       }
-      handlePostAuthRedirect();
+      navigateAfterAuth();
     } catch (e: unknown) {
       setErr(friendlyAuthMessage(e));
     } finally {
@@ -89,7 +94,7 @@ export default function Login() {
     try {
       // Try popup first (works on desktop & most Android Chrome browsers)
       await signInWithPopup(auth, provider);
-      handlePostAuthRedirect();
+      navigateAfterAuth();
     } catch (ePopup: unknown) {
       const code =
         typeof ePopup === "object" && ePopup !== null
@@ -110,6 +115,24 @@ export default function Login() {
       setBusy(false);
     }
   };
+
+  if (!authLoading && user) {
+    const target = getTargetPath();
+    return (
+      <main className="min-h-[80vh] flex items-center justify-center px-4">
+        <div className="w-full max-w-md rounded-2xl border border-slate-700 p-6 bg-slate-900 text-center space-y-3">
+          <h1 className="text-xl font-semibold text-white">Signed in</h1>
+          <p className="text-sm text-slate-300">Redirecting you to Forevian…</p>
+          <Link
+            href={target}
+            className="inline-block rounded-xl px-4 py-2 bg-cyan-500 text-slate-900 text-sm font-semibold hover:bg-cyan-400"
+          >
+            Continue now
+          </Link>
+        </div>
+      </main>
+    );
+  }
 
   return (
     <main className="min-h-[80vh] flex items-center justify-center px-4">

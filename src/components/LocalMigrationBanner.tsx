@@ -2,9 +2,11 @@
 
 import React from "react";
 import { CloudUpload, CheckCircle2 } from "lucide-react";
+import { useAuth } from "@/app/providers/AuthProvider";
 import { useHousehold } from "@/app/providers/HouseholdProvider";
 
 export default function LocalMigrationBanner() {
+  const { user } = useAuth();
   const {
     localMigrationAvailable,
     localStatementCount,
@@ -15,6 +17,15 @@ export default function LocalMigrationBanner() {
   const [dismissed, setDismissed] = React.useState(false);
   const [doneMsg, setDoneMsg] = React.useState<string | null>(null);
   const [errMsg, setErrMsg] = React.useState<string | null>(null);
+
+  React.useEffect(() => {
+    if (!user) {
+      setDoneMsg(null);
+      setErrMsg(null);
+    }
+  }, [user]);
+
+  if (!user) return null;
 
   if (doneMsg) {
     return (
@@ -55,7 +66,7 @@ export default function LocalMigrationBanner() {
   };
 
   return (
-    <div className="mx-auto max-w-6xl px-4 pt-16">
+    <div className="mx-auto max-w-6xl px-4 pt-3">
       <div className="rounded-2xl border border-cyan-500/40 bg-cyan-950/40 px-4 py-3 text-sm text-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div className="flex items-start gap-2.5">
           <CloudUpload className="h-5 w-5 text-cyan-300 shrink-0 mt-0.5" />

@@ -3,7 +3,6 @@
 import React from "react";
 import { useRouter, usePathname } from "next/navigation";
 import { useAuth } from "@/app/providers/AuthProvider";
-import { useDemoMode } from "@/app/demo/providers/DemoModeContext";
 
 export default function ProtectedRoute({
   children,
@@ -12,20 +11,13 @@ export default function ProtectedRoute({
 }) {
   const router = useRouter();
   const pathname = usePathname();
-  const { isDemo } = useDemoMode?.() ?? { isDemo: false };
-  const bypassAuth = isDemo || (pathname?.startsWith("/demo") ?? false);
-
   const { user, loading } = useAuth();
 
   React.useEffect(() => {
-    if (bypassAuth || loading || user) return;
+    if (loading || user) return;
     const next = encodeURIComponent(pathname || "/dashboard");
     router.replace(`/login?next=${next}`);
-  }, [bypassAuth, loading, user, router, pathname]);
-
-  if (bypassAuth) {
-    return <>{children}</>;
-  }
+  }, [loading, user, router, pathname]);
 
   if (loading || !user) {
     return (

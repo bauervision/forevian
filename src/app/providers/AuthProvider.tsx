@@ -24,12 +24,15 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     return () => unsub();
   }, []);
 
-  const value: AuthCtx = {
-    user,
-    uid: user?.uid ?? null,
-    loading,
-    signOut: () => signOut(auth),
-  };
+  const value = React.useMemo<AuthCtx>(
+    () => ({
+      user,
+      uid: user?.uid ?? null,
+      loading,
+      signOut: () => signOut(auth),
+    }),
+    [user, loading]
+  );
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

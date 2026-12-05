@@ -2,7 +2,6 @@
 
 import React from "react";
 import ProtectedRoute from "@/components/ProtectedRoute";
-import { DEMO_MONTHS } from "@/app/demo/data";
 import { readIndex } from "@/lib/statements";
 import {
   readCatRules,
@@ -14,7 +13,6 @@ import { applyAlias } from "@/lib/aliases";
 import { writeOverride, keyForTx } from "@/lib/overrides";
 import { useCategories } from "@/app/providers/CategoriesProvider";
 import { usePathname } from "next/navigation";
-import DemoBudgetTips from "@/components/DemoBudgetTips";
 import CategorySelect from "@/components/CategorySelect";
 import CategoryManagerDialog from "@/components/CategoryManagerDialog";
 import { useAuthUID } from "@/lib/fx";
@@ -260,29 +258,18 @@ function useLatestIssuedWithData(): {
   rows: TxRow[];
 } {
   const pathname = usePathname();
-  const isDemo = pathname?.startsWith("/demo") ?? false;
 
   return React.useMemo(() => {
-    // 1) Load statements index (real data)
+    void pathname;
+    // 1) Load statements index
     const idx = readIndex();
-    let source = Object.values(idx) as Array<{
+    const source = Object.values(idx) as Array<{
       id: string;
       label: string;
       stmtYear: number;
       stmtMonth: number; // 1-12
       cachedTx?: any[];
     }>;
-
-    // 2) Demo fallback — if no statements exist yet on /demo, use DEMO_MONTHS
-    if ((!source || source.length === 0) && isDemo) {
-      source = DEMO_MONTHS.map((m) => ({
-        id: m.id,
-        label: m.label,
-        stmtYear: m.stmtYear,
-        stmtMonth: m.stmtMonth,
-        cachedTx: m.cachedTx ?? [],
-      }));
-    }
 
     if (!source || source.length === 0) {
       return { rows: [] };
@@ -338,7 +325,7 @@ function useLatestIssuedWithData(): {
       year: picked.stmtYear,
       rows,
     };
-  }, [isDemo, pathname]);
+  }, [pathname]);
 }
 
 /* ------------------------------------------------------------------ */
@@ -1760,8 +1747,6 @@ export default function ClientBudgetPage() {
             </div>
           );
         })()}
-
-      <DemoBudgetTips />
     </ProtectedRoute>
   );
 }

@@ -1,9 +1,9 @@
 "use client";
 
 import React from "react";
-import { usePathname } from "next/navigation";
-import { Download, Share, Smartphone, X } from "lucide-react";
+import { Download, Share, X } from "lucide-react";
 import { usePwaInstall } from "@/lib/hooks/usePwaInstall";
+import ForevianLogo from "@/components/ForevianLogo";
 
 const DISMISS_KEY = "forevian.pwaPrompt.dismissedUntil.v1";
 const DISMISS_DAYS = 14;
@@ -20,8 +20,6 @@ function isDismissedNow(): boolean {
 }
 
 export default function InstallAppPrompt() {
-  const pathname = usePathname();
-  const isDemo = pathname?.startsWith("/demo") ?? false;
   const {
     ready,
     isInstalled,
@@ -53,16 +51,14 @@ export default function InstallAppPrompt() {
     }
   };
 
-  if (!ready || isDemo || isInstalled || dismissed) return null;
+  if (!ready || isInstalled || dismissed) return null;
   if (!canPromptNative && !isIOS) return null;
 
   return (
     <div className="fixed bottom-3 left-3 right-3 z-40 pb-[env(safe-area-inset-bottom)] pointer-events-none flex justify-center">
       <div className="pointer-events-auto w-full max-w-md rounded-2xl border border-cyan-500/40 bg-slate-900/95 backdrop-blur px-4 py-3 shadow-2xl">
         <div className="flex items-start gap-3">
-          <div className="h-9 w-9 rounded-xl border border-cyan-500/40 bg-cyan-500/10 grid place-items-center shrink-0 mt-0.5">
-            <Smartphone className="h-4 w-4 text-cyan-300" />
-          </div>
+          <ForevianLogo size={36} className="h-9 w-9 shrink-0 mt-0.5" />
 
           <div className="min-w-0 flex-1">
             <div className="text-sm font-semibold text-white">

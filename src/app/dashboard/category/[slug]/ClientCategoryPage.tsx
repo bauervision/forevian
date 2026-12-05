@@ -26,7 +26,6 @@ import { catToSlug, findCategoryBySlug, slugToPretty } from "@/lib/slug";
 import { useCategories } from "@/app/providers/CategoriesProvider";
 import { iconForCategory, IconFromKey, IconKey, isIconKey } from "@/lib/icons";
 import ProtectedRoute from "@/components/ProtectedRoute";
-import DemoCategorySlugTips from "@/components/DemoCategorySlugTips";
 import { useSyncSelectedStatement } from "@/lib/useSyncSelectedStatement";
 import { normalizePageText } from "@/lib/textNormalizer";
 import { rebuildFromPages } from "@/lib/import/reconcile";
@@ -919,8 +918,6 @@ function CategoryInner({
           seedLabel={editSeed}
         />
       </div>
-
-      <DemoCategorySlugTips />
     </ProtectedRoute>
   );
 }

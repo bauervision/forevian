@@ -3,6 +3,7 @@ import { Geist, Geist_Mono } from "next/font/google";
 import "./globals.css";
 
 import Navbar from "@/components/Navbar";
+import LocalMigrationBanner from "@/components/LocalMigrationBanner";
 import ClientProviders from "./ClientProviders";
 import Footer from "@/components/Footer";
 import PwaRegister from "@/components/PwaRegister";
@@ -63,6 +64,7 @@ export default function RootLayout({
         <PwaRegister />
         <ClientProviders>
           <Navbar />
+          <LocalMigrationBanner />
 
           <main className="flex-grow pt-4">{children}</main>
           <Footer />

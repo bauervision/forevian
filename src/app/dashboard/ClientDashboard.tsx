@@ -6,7 +6,6 @@ import { usePathname, useRouter } from "next/navigation";
 
 import { useReconcilerSelectors } from "@/app/providers/ReconcilerProvider";
 import ProtectedRoute from "@/components/ProtectedRoute";
-import DemoDashboardTips from "@/components/DemoDashboardTips";
 import StatementSwitcher from "@/components/StatementSwitcher";
 
 import { computeTotals } from "@/lib/metrics";
@@ -202,8 +201,10 @@ export default function ClientDashboard() {
     if (id !== readCurrentId()) writeCurrentId(id);
     if (!isDemo && typeof window !== "undefined") {
       const u = new URL(window.location.href);
-      u.searchParams.set("statement", id);
-      router.replace(u.pathname + "?" + u.searchParams.toString());
+      if (u.searchParams.get("statement") !== id) {
+        u.searchParams.set("statement", id);
+        router.replace(u.pathname + "?" + u.searchParams.toString());
+      }
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selectedFromUrl, isDemo, syncTick]);
@@ -541,8 +542,6 @@ export default function ClientDashboard() {
           )}
         </section>
       </div>
-
-      <DemoDashboardTips />
     </ProtectedRoute>
   );
 }

@@ -1,5 +1,6 @@
 "use client";
 import Link from "next/link";
+import ForevianLogo from "@/components/ForevianLogo";
 
 export default function Footer() {
   return (
@@ -8,9 +9,7 @@ export default function Footer() {
         {/* Brand / About */}
         <div>
           <Link href="/" className="flex items-center gap-2 mb-4">
-            <div className="h-7 w-7 rounded-lg border border-cyan-500/40 bg-gradient-to-br from-cyan-600/20 to-cyan-400/5 grid place-items-center">
-              <span className="text-cyan-300 text-sm font-bold">F</span>
-            </div>
+            <ForevianLogo className="h-7 w-7 shrink-0" />
             <span className="font-semibold tracking-tight text-white">
               Forevian<span className="text-cyan-400"> Finance</span>
             </span>
@@ -36,13 +35,13 @@ export default function Footer() {
               </Link>
             </li>
             <li>
-              <Link href="/categories" className="hover:text-cyan-400">
+              <Link href="/dashboard/category" className="hover:text-cyan-400">
                 Categories
               </Link>
             </li>
             <li>
-              <Link href="/reports" className="hover:text-cyan-400">
-                Reports
+              <Link href="/trends" className="hover:text-cyan-400">
+                Trends
               </Link>
             </li>
           </ul>
