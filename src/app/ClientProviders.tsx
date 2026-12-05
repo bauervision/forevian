@@ -7,6 +7,7 @@ import { AliasesProvider } from "./providers/AliasesProvider";
 import { ReconcilerProvider } from "./providers/ReconcilerProvider";
 import { BrandMapProvider } from "./providers/BrandMapProvider";
 import LocalMigrationBanner from "@/components/LocalMigrationBanner";
+import InstallAppPrompt from "@/components/InstallAppPrompt";
 
 export default function ClientProviders({
   children,
@@ -22,6 +23,7 @@ export default function ClientProviders({
               <BrandMapProvider>
                 <LocalMigrationBanner />
                 {children}
+                <InstallAppPrompt />
               </BrandMapProvider>
             </ReconcilerProvider>
           </AliasesProvider>

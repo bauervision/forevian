@@ -132,7 +132,7 @@ export default function Navbar() {
               <span className="font-semibold tracking-tight text-white">
                 Forevian<span className="text-cyan-400"> Finance </span>
               </span>
-              <span className="text-xs text-cyan-900">v{pkg.version}</span>
+              <span className="text-xs text-cyan-400/70">v{pkg.version}</span>
             </Link>
 
             {/* Desktop nav */}

@@ -6,18 +6,23 @@ import {
   Cloud,
   CloudUpload,
   Copy,
+  Download,
   Link2,
+  Share,
   Share2,
+  Smartphone,
   Trash2,
   Users,
 } from "lucide-react";
 import ProtectedRoute from "@/components/ProtectedRoute";
 import { useAuth } from "../providers/AuthProvider";
 import { useHousehold } from "../providers/HouseholdProvider";
+import { usePwaInstall } from "@/lib/hooks/usePwaInstall";
 import type { HouseholdInvite } from "@/lib/household";
 
 export default function ProfilePage() {
   const { user, signOut } = useAuth();
+  const pwa = usePwaInstall();
   const {
     household,
     members,
@@ -311,6 +316,68 @@ export default function ProfilePage() {
               )}
             </div>
           )}
+        </section>
+
+        {/* Install App (PWA) */}
+        <section className="rounded-2xl border border-slate-700 bg-slate-900 p-5 space-y-3">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="flex items-start gap-2.5">
+              <Smartphone className="h-5 w-5 text-cyan-400 shrink-0 mt-0.5" />
+              <div>
+                <h2 className="text-lg font-semibold text-white">
+                  Install Forevian App
+                </h2>
+                {pwa.isInstalled ? (
+                  <p className="text-xs text-emerald-300 mt-0.5">
+                    Installed on this device — running in standalone app mode.
+                  </p>
+                ) : pwa.canPromptNative ? (
+                  <p className="text-xs text-slate-400 mt-0.5">
+                    Add Forevian directly to your Home Screen for one-tap
+                    access.
+                  </p>
+                ) : pwa.isIOSSafari ? (
+                  <p className="text-xs text-slate-300 mt-0.5 leading-relaxed">
+                    In Safari, tap{" "}
+                    <span className="inline-flex items-center gap-1 rounded bg-slate-800 px-1.5 py-0.5 text-cyan-200 font-medium">
+                      <Share className="h-3 w-3" /> Share
+                    </span>{" "}
+                    then choose{" "}
+                    <strong className="text-white">Add to Home Screen</strong>.
+                  </p>
+                ) : pwa.isIOS ? (
+                  <p className="text-xs text-slate-300 mt-0.5">
+                    Open Forevian in{" "}
+                    <strong className="text-white">Safari</strong>, tap{" "}
+                    <strong className="text-white">Share</strong>, and choose{" "}
+                    <strong className="text-white">Add to Home Screen</strong>.
+                  </p>
+                ) : (
+                  <p className="text-xs text-slate-400 mt-0.5">
+                    Use your browser’s menu (<strong>Install app</strong> or{" "}
+                    <strong>Add to Home screen</strong>) to install Forevian on
+                    this device.
+                  </p>
+                )}
+              </div>
+            </div>
+
+            {pwa.isInstalled ? (
+              <span className="inline-flex items-center gap-1 rounded-full border border-emerald-500/40 bg-emerald-950/50 px-3 py-1 text-xs font-medium text-emerald-300 shrink-0 self-start sm:self-auto">
+                <Check className="h-3.5 w-3.5" /> Installed
+              </span>
+            ) : pwa.canPromptNative ? (
+              <button
+                type="button"
+                disabled={pwa.installing}
+                onClick={() => pwa.promptInstall()}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-cyan-500 px-4 py-2 text-sm font-semibold text-slate-950 hover:bg-cyan-400 disabled:opacity-60 shrink-0 cursor-pointer self-start sm:self-auto"
+              >
+                <Download className="h-4 w-4" />
+                {pwa.installing ? "Installing…" : "Install App"}
+              </button>
+            ) : null}
+          </div>
         </section>
 
         {/* Invite Link Generator */}
