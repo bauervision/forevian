@@ -8,7 +8,9 @@ import {
   type LumpSumDeposit,
   type SavingsGoal,
 } from "@/lib/forecast/compound";
-import CompoundGrowthChart from "@/components/charts/CompoundGrowthChart";
+import CompoundGrowthChart, {
+  colorForGoalIndex,
+} from "@/components/charts/CompoundGrowthChart";
 import {
   formatMoney,
   formatMoneyCompact,
@@ -333,8 +335,8 @@ export default function CompoundPlayground({
 
         <CompoundGrowthChart
           points={projection.monthlyPoints}
-          goals={state.goals}
-          height={340}
+          goalResults={projection.goalResults}
+          height={360}
         />
       </section>
 
@@ -354,84 +356,101 @@ export default function CompoundPlayground({
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-          {projection.goalResults.map((gr) => (
-            <div
-              key={gr.goal.id}
-              className="rounded-2xl border border-slate-700 bg-slate-950/70 p-4 flex flex-col justify-between gap-3"
-            >
-              <div className="flex items-start justify-between gap-2">
-                <div className="min-w-0">
-                  <div className="text-sm font-semibold text-white truncate">
-                    {gr.goal.label}
-                  </div>
-                  <div className="text-lg font-bold text-amber-300 tabular-nums">
-                    {formatMoney(gr.goal.targetAmount)}
-                  </div>
-                </div>
-                <button
-                  type="button"
-                  onClick={() =>
-                    setState((prev) => ({
-                      ...prev,
-                      goals: prev.goals.filter((g) => g.id !== gr.goal.id),
-                    }))
-                  }
-                  aria-label={`Delete goal ${gr.goal.label}`}
-                  className="text-slate-500 hover:text-rose-300 cursor-pointer p-1"
+          {[...projection.goalResults]
+            .sort((a, b) => a.goal.targetAmount - b.goal.targetAmount)
+            .map((gr, idx) => {
+              const goalColor = colorForGoalIndex(idx);
+              return (
+                <div
+                  key={gr.goal.id}
+                  style={{ borderLeftColor: goalColor }}
+                  className="rounded-2xl border border-l-4 border-slate-700 bg-slate-950/70 p-4 flex flex-col justify-between gap-3"
                 >
-                  <Trash2 className="h-3.5 w-3.5" />
-                </button>
-              </div>
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-1.5 text-sm font-semibold text-white truncate">
+                        <span
+                          className="h-2.5 w-2.5 rounded-full shrink-0"
+                          style={{ backgroundColor: goalColor }}
+                        />
+                        <span className="truncate">{gr.goal.label}</span>
+                      </div>
+                      <div
+                        className="text-lg font-bold tabular-nums mt-0.5"
+                        style={{ color: goalColor }}
+                      >
+                        {formatMoney(gr.goal.targetAmount)}
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setState((prev) => ({
+                          ...prev,
+                          goals: prev.goals.filter((g) => g.id !== gr.goal.id),
+                        }))
+                      }
+                      aria-label={`Delete goal ${gr.goal.label}`}
+                      className="text-slate-500 hover:text-rose-300 cursor-pointer p-1"
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
 
-              {/* Progress bar from starting balance */}
-              <div>
-                <div className="flex items-center justify-between text-[11px] text-slate-400 mb-1 tabular-nums">
-                  <span>Current progress</span>
-                  <span>{gr.progressPct}%</span>
-                </div>
-                <div className="h-2 rounded-full bg-slate-800 overflow-hidden">
-                  <div
-                    className={`h-full rounded-full ${
-                      gr.alreadyMet ? "bg-emerald-400" : "bg-cyan-400"
-                    }`}
-                    style={{ width: `${gr.progressPct}%` }}
-                  />
-                </div>
-              </div>
+                  {/* Progress bar from starting balance */}
+                  <div>
+                    <div className="flex items-center justify-between text-[11px] text-slate-400 mb-1 tabular-nums">
+                      <span>Current progress</span>
+                      <span>{gr.progressPct}%</span>
+                    </div>
+                    <div className="h-2 rounded-full bg-slate-800 overflow-hidden">
+                      <div
+                        className="h-full rounded-full"
+                        style={{
+                          width: `${gr.progressPct}%`,
+                          backgroundColor: goalColor,
+                        }}
+                      />
+                    </div>
+                  </div>
 
-              {/* ETA readout */}
-              <div className="pt-2 border-t border-slate-800 flex flex-wrap items-center justify-between gap-1 text-xs">
-                {gr.alreadyMet ? (
-                  <span className="inline-flex items-center gap-1.5 text-emerald-300 font-semibold">
-                    <CheckCircle2 className="h-4 w-4" />
-                    Already funded!
-                  </span>
-                ) : gr.reachedMonthIndex !== null ? (
-                  <>
-                    <span className="inline-flex items-center gap-1.5 text-cyan-200 font-semibold">
-                      <Calendar className="h-3.5 w-3.5" />
-                      {gr.reachedDateLabel}
-                    </span>
-                    <span className="text-slate-300 tabular-nums">
-                      {formatDurationMonths(gr.reachedMonthIndex)}
-                    </span>
-                  </>
-                ) : (
-                  <span className="text-slate-400">
-                    &gt; 30 years at current inputs
-                  </span>
-                )}
-              </div>
+                  {/* ETA readout */}
+                  <div className="pt-2 border-t border-slate-800 flex flex-wrap items-center justify-between gap-1 text-xs">
+                    {gr.alreadyMet ? (
+                      <span className="inline-flex items-center gap-1.5 text-emerald-300 font-semibold">
+                        <CheckCircle2 className="h-4 w-4" />
+                        Already funded!
+                      </span>
+                    ) : gr.reachedMonthIndex !== null ? (
+                      <>
+                        <span
+                          className="inline-flex items-center gap-1.5 font-semibold"
+                          style={{ color: goalColor }}
+                        >
+                          <Calendar className="h-3.5 w-3.5" />
+                          {gr.reachedDateLabel}
+                        </span>
+                        <span className="text-slate-300 tabular-nums">
+                          {formatDurationMonths(gr.reachedMonthIndex)}
+                        </span>
+                      </>
+                    ) : (
+                      <span className="text-slate-400">
+                        &gt; 30 years at current inputs
+                      </span>
+                    )}
+                  </div>
 
-              {gr.monthsSavedByLumpSums > 0 && (
-                <div className="inline-flex items-center gap-1 rounded-xl border border-emerald-500/40 bg-emerald-500/10 px-2.5 py-1 text-[11px] font-medium text-emerald-300">
-                  <Zap className="h-3 w-3 shrink-0" />
-                  Lump sums get you there {gr.monthsSavedByLumpSums} month
-                  {gr.monthsSavedByLumpSums === 1 ? "" : "s"} faster!
+                  {gr.monthsSavedByLumpSums > 0 && (
+                    <div className="inline-flex items-center gap-1 rounded-xl border border-emerald-500/40 bg-emerald-500/10 px-2.5 py-1 text-[11px] font-medium text-emerald-300">
+                      <Zap className="h-3 w-3 shrink-0" />
+                      Lump sums get you there {gr.monthsSavedByLumpSums} month
+                      {gr.monthsSavedByLumpSums === 1 ? "" : "s"} faster!
+                    </div>
+                  )}
                 </div>
-              )}
-            </div>
-          ))}
+              );
+            })}
         </div>
 
         {/* Add Custom Goal Form */}
