@@ -360,6 +360,11 @@ export function canonicalizeCategoryName(input: string): string {
   if (!raw) return "Uncategorized";
   if (CANON_NAMES.has(raw)) return raw;
   const key = tidy(raw);
+
+  // Match canonical names ignoring case and spacing around "/" or ":"
+  const canonMatch = CANON_LIST.find((c) => tidy(c.name) === key);
+  if (canonMatch) return canonMatch.name;
+
   const mapped = ALIAS_TO_CANON[key];
   if (mapped && CANON_NAMES.has(mapped)) return mapped;
 
@@ -372,13 +377,14 @@ export function canonicalizeCategoryName(input: string): string {
   if (key.startsWith("starbucks")) return "Starbucks";
 
   // Preserve user-defined custom categories stored in CategoriesProvider
+  // Compare using tidy() so labels with "/" or ":" spacing (e.g. "Hair / Salon") match reliably.
   if (typeof window !== "undefined") {
     try {
       const saved = JSON.parse(localStorage.getItem("categories.v3") || "[]");
       if (Array.isArray(saved)) {
         const match = saved.find(
           (c: { name?: string }) =>
-            typeof c?.name === "string" && c.name.trim().toLowerCase() === key
+            typeof c?.name === "string" && tidy(c.name) === key
         );
         if (match?.name) return match.name.trim();
       }
@@ -387,5 +393,6 @@ export function canonicalizeCategoryName(input: string): string {
     }
   }
 
-  return "Uncategorized";
+  // Never clobber an explicit custom category name into "Uncategorized"
+  return raw;
 }

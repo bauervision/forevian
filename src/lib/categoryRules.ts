@@ -425,6 +425,15 @@ function pruneWeakRules(rules: CategoryRule[]): {
   const res: CategoryRule[] = [];
   let changed = false;
   for (const r of rules) {
+    // Drop broken/empty rules poisoned as "Uncategorized"
+    if (
+      !r.category ||
+      !r.category.trim() ||
+      r.category.trim().toLowerCase() === "uncategorized"
+    ) {
+      changed = true;
+      continue;
+    }
     if (r.key.startsWith("str:")) {
       if (r.source !== "seed" && SEEDED_STR_KEYS.has(r.key.toLowerCase())) {
         res.push({ ...r, source: "seed" });
@@ -674,6 +683,8 @@ export function upsertCategoryRules(
   const rules = readCatRules(); // already prunes persisted junk
 
   const safeCategory = normalizeCategoryTarget(category);
+  const isClearingToUncategorized =
+    !safeCategory || safeCategory.trim().toLowerCase() === "uncategorized";
 
   for (const key of keys) {
     if (key.startsWith("tok:")) {
@@ -684,6 +695,13 @@ export function upsertCategoryRules(
     }
 
     const idx = rules.findIndex((r) => r.key === key);
+    if (isClearingToUncategorized) {
+      // Don't persist broken "Uncategorized" rules; clear any prior user rule instead
+      if (idx >= 0 && rules[idx].source !== "seed") {
+        rules.splice(idx, 1);
+      }
+      continue;
+    }
     if (idx >= 0) {
       // Never let a background seed overwrite an existing user-defined rule
       if (source === "seed" && rules[idx].source !== "seed") continue;
