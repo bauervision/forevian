@@ -44,6 +44,11 @@ export default function Footer() {
                 Trends
               </Link>
             </li>
+            <li>
+              <Link href="/forecast" className="hover:text-cyan-400">
+                Forecast
+              </Link>
+            </li>
           </ul>
         </div>
 
