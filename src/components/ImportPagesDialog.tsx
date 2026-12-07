@@ -22,6 +22,7 @@ import {
 import { normalizePageText, NORMALIZER_VERSION } from "@/lib/textNormalizer";
 import { rebuildFromPages } from "@/lib/import/reconcile";
 import { readCatRules, applyCategoryRulesTo } from "@/lib/categoryRules";
+import { keyForTx, readOverrides } from "@/lib/overrides";
 import { useSpenders } from "@/lib/spenders";
 import { normalizeToCanonical } from "@/lib/categories/normalization";
 
@@ -813,7 +814,14 @@ export default function ImportStatementWizard({
           ).txs;
 
       const rules = readCatRules();
-      const withRules = applyCategoryRulesTo(rules, rawRows, applyAlias);
+      const overrides = readOverrides();
+      const withOverrides = rawRows.map((r) => {
+        if (r.categoryOverride && r.categoryOverride.trim()) return r;
+        const k = keyForTx(r.date || "", r.description || "", r.amount ?? 0);
+        const ov = overrides[k];
+        return ov ? { ...r, categoryOverride: ov } : r;
+      });
+      const withRules = applyCategoryRulesTo(rules, withOverrides, applyAlias);
 
       const cleaned = withRules.map((t) => ({
         ...t,

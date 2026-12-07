@@ -38,8 +38,8 @@ export function bulkApplyOverrideAcrossAllStatements(
     }
     const s = idx[id];
 
-    // Start from rules-applied + canonicalized snapshot
-    const snap = recomputeOneWithRules(s, isDemo); // *** CANON inside ***
+    // Start from rules-applied + canonicalized snapshot without writing if nothing matched
+    const snap = recomputeOneWithRules(s, isDemo, false); // *** CANON inside ***
     const txs = Array.isArray(snap.cachedTx) ? snap.cachedTx : [];
 
     // Find candidates in this statement by token intersection

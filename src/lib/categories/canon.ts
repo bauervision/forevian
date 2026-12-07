@@ -371,5 +371,21 @@ export function canonicalizeCategoryName(input: string): string {
   if (key.includes("amazon")) return "Amazon";
   if (key.startsWith("starbucks")) return "Starbucks";
 
+  // Preserve user-defined custom categories stored in CategoriesProvider
+  if (typeof window !== "undefined") {
+    try {
+      const saved = JSON.parse(localStorage.getItem("categories.v3") || "[]");
+      if (Array.isArray(saved)) {
+        const match = saved.find(
+          (c: { name?: string }) =>
+            typeof c?.name === "string" && c.name.trim().toLowerCase() === key
+        );
+        if (match?.name) return match.name.trim();
+      }
+    } catch {
+      // ignore storage errors
+    }
+  }
+
   return "Uncategorized";
 }

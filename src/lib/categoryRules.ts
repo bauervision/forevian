@@ -11,9 +11,9 @@ if (typeof window !== "undefined")
 const LS = "reconciler.catRules.v1";
 
 export type CategoryRule = {
-  key: string; // matching key, e.g. alias:starbucks  or tok:home_depot
+  key: string; // matching key, e.g. alias:starbucks or tok:chick_fil or str:club pilates
   category: string; // category to apply
-  source: "alias" | "merchant" | "token";
+  source: "alias" | "merchant" | "token" | "seed";
 };
 
 export function candidateKeys(
@@ -301,6 +301,41 @@ function specificBankingKeys(lowerDesc: string): string[] {
   return out;
 }
 
+// --- derive persistent rule key(s) when the user edits a transaction's category ---
+export function deriveRuleKeysForEdit(
+  desc: string,
+  aliasLabel?: string | null,
+  extraPhraseKeys: string[] = []
+): string[] {
+  const out: string[] = [...extraPhraseKeys];
+  const raw = String(desc || "");
+
+  // 1) Explicit alias (strongest)
+  if (aliasLabel && aliasLabel.trim()) {
+    out.push(`alias:${aliasLabel.trim().toLowerCase()}`);
+    return Array.from(new Set(out));
+  }
+
+  // 2) Specific banking/payment patterns (never for P2P intermediaries)
+  const bankKeys = specificBankingKeys(raw.toLowerCase());
+  if (bankKeys.length) {
+    out.push(bankKeys[0]);
+    return Array.from(new Set(out));
+  }
+
+  // 3) Normalized merchant token key (prefer 2-word vendor phrase like tok:chick_fil,
+  //    else strong 4+ char unigram like tok:netflix or tok:target).
+  const toks = normalizeTokens(raw);
+  const phrase = vendorPhrase(toks);
+  if (phrase && phrase.includes("_") && !isWeakTokenKey(phrase)) {
+    out.push(`tok:${phrase}`);
+  } else if (toks[0] && !isWeakTokenKey(toks[0])) {
+    out.push(`tok:${toks[0]}`);
+  }
+
+  return Array.from(new Set(out));
+}
+
 // --- derive the key we store for a row you changed ---
 export function deriveKeyFromDescription(
   desc: string,
@@ -333,28 +368,50 @@ export function deriveKeyFromDescription(
   return { key: `tok:${body}`, source: "token" };
 }
 
-// --- prune weak/ambiguous rules (like tok:the, tok:paypal, tok:paypal_inst) ---
-function pruneWeakRules(rules: CategoryRule[]): CategoryRule[] {
+const SEEDED_STR_KEYS = new Set<string>(
+  Object.values(BRAND_MAP)
+    .flat()
+    .map((t) => `str:${t.toLowerCase()}`)
+);
+
+// --- prune weak/ambiguous rules & migrate legacy v10 seeded str: rules ---
+function pruneWeakRules(rules: CategoryRule[]): {
+  pruned: CategoryRule[];
+  changed: boolean;
+} {
   const res: CategoryRule[] = [];
+  let changed = false;
   for (const r of rules) {
+    if (r.key.startsWith("str:")) {
+      if (r.source !== "seed" && SEEDED_STR_KEYS.has(r.key.toLowerCase())) {
+        res.push({ ...r, source: "seed" });
+        changed = true;
+      } else {
+        res.push(r);
+      }
+      continue;
+    }
     if (!r.key.startsWith("tok:")) {
       res.push(r);
       continue;
     }
     const body = r.key.slice(4).toLowerCase();
-    if (isWeakTokenKey(body)) continue;
+    if (isWeakTokenKey(body)) {
+      changed = true;
+      continue;
+    }
 
     res.push(r);
   }
-  return res;
+  return { pruned: res, changed };
 }
 
 export function readCatRules(): CategoryRule[] {
   try {
     const raw = JSON.parse(localStorage.getItem(LS) || "[]");
     const arr = Array.isArray(raw) ? raw : [];
-    const pruned = pruneWeakRules(arr);
-    if (pruned.length !== arr.length) writeCatRules(pruned); // persist cleanup once
+    const { pruned, changed } = pruneWeakRules(arr);
+    if (changed) writeCatRules(pruned); // persist cleanup/migration once
     return pruned;
   } catch {
     return [];
@@ -382,40 +439,64 @@ function nearlyEqual(a: number, b: number, cents = 0.01) {
   return Math.abs(a - b) <= cents;
 }
 
+/**
+ * Normalize description/brand text so hyphens, apostrophes, and punctuation
+ * match reliably (e.g. "CHICK-FIL-A #01234" matches "chick fil a", "WAL-MART" matches "wal mart").
+ */
+function normalizeForBrandMatch(s: string): string {
+  return stripAuthAndCard(String(s || ""))
+    .toLowerCase()
+    .replace(/['’]/g, "")
+    .replace(/[^a-z0-9+&]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
 // ---------- Minimal auto-categorizer (only used if no rule matches) ----------
 function autoInferCategory(desc: string, amount: number): string | undefined {
-  const d = (desc || "").toLowerCase();
+  const dRaw = (desc || "").toLowerCase();
+  const dNorm = normalizeForBrandMatch(desc);
 
-  if (/\bcash\s*back\b/.test(d) && amount >= 0) return "Cash Back";
+  if (/\bcash\s*back\b/.test(dRaw) && amount >= 0) return "Cash Back";
 
-  // Pass 1: all non-Debt vendor buckets via BRAND_MAP
+  // Pass 1: all non-Debt vendor buckets via BRAND_MAP (match both raw & punctuation-normalized)
   for (const [cat, terms] of Object.entries(BRAND_MAP)) {
     if (cat === "Cash Back" || cat === "Uncategorized" || cat === "Debt")
       continue;
-    if (terms.some((t) => d.includes(t))) return canonicalizeCategoryName(cat);
+    if (
+      terms.some((t) => {
+        const tRaw = t.toLowerCase();
+        const tNorm = normalizeForBrandMatch(t);
+        return (
+          dRaw.includes(tRaw) || (tNorm.length >= 2 && dNorm.includes(tNorm))
+        );
+      })
+    ) {
+      return canonicalizeCategoryName(cat);
+    }
   }
 
   // Debt (gated): require servicer OR bank+loan context
   const hasServicer =
     /\b(navient|nelnet|aidvantage|mohela|great lakes|sallie mae|cardmember services|auto finance|lendingclub|upstart|marcus|prosper|best egg|one\s*main)\b/.test(
-      d
+      dNorm
     );
   const bankWithLoan =
-    /\b(chase|capital one|truist)\b/.test(d) &&
+    /\b(chase|capital one|truist)\b/.test(dNorm) &&
     /\b(loan|auto finance|card payment|installment|instalment|student loan|personal loan)\b/.test(
-      d
+      dNorm
     );
   if (hasServicer || bankWithLoan) return "Debt";
 
   // Transfers -> Savings
   if (
-    /\bonline\s+(?:transfer|xfer)\b/.test(d) ||
-    /\binternal\s+transfer\b/.test(d)
+    /\bonline\s+(?:transfer|xfer)\b/.test(dNorm) ||
+    /\binternal\s+transfer\b/.test(dNorm)
   )
     return "Transfer: Savings";
 
   // Generic P2P → leave neutral
-  if (/\b(zelle|venmo|paypal)\b/.test(d)) return "Uncategorized";
+  if (/\b(zelle|venmo|paypal)\b/.test(dNorm)) return "Uncategorized";
 
   return undefined;
 }
@@ -426,33 +507,42 @@ export function applyCategoryRulesTo<T extends TxLike>(
   rows: T[],
   aliasFn?: (s: string) => string | null
 ): T[] {
-  if (!rules.length) return rows;
+  // Separate user-defined rules (highest priority) from seeded BRAND_MAP rules
+  const userPhraseRules = rules
+    .filter((r) => r.key.startsWith("str:") && r.source !== "seed")
+    .map((r) => ({
+      termRaw: r.key.slice(4).toLowerCase(),
+      termNorm: normalizeForBrandMatch(r.key.slice(4)),
+      category: r.category,
+    }))
+    .filter((pr) => pr.termRaw.length >= 2);
 
-  // 1) Phrase rules (str:) — highest priority vendor/brand hits
-  const phraseRules = rules
-    .filter((r) => r.key.startsWith("str:"))
-    .map((r) => ({ term: r.key.slice(4).toLowerCase(), category: r.category }))
-    .filter((pr) => pr.term.length >= 2);
+  const seedPhraseRules = rules
+    .filter((r) => r.key.startsWith("str:") && r.source === "seed")
+    .map((r) => ({
+      termRaw: r.key.slice(4).toLowerCase(),
+      termNorm: normalizeForBrandMatch(r.key.slice(4)),
+      category: r.category,
+    }))
+    .filter((pr) => pr.termRaw.length >= 2);
 
-  // 2) alias/tok map follow after phrases
+  // User alias/tok rules
   const map = new Map(
     rules
       .filter((r) => r.key.startsWith("alias:") || r.key.startsWith("tok:"))
       .map((r) => [r.key, r.category])
   );
 
-  // helpers
-  const normDesc = (s: string) =>
+  const normDescRaw = (s: string) =>
     stripAuthAndCard(String(s || "")).toLowerCase();
 
   return rows.map((r) => {
     const amt = r.amount ?? 0;
     const desc = r.description || "";
 
-    // --- Cash Back precedence (keep your working logic here) ---
+    // --- Cash Back precedence ---
     const embedded = cashBackEmbeddedAmount(desc);
     if (embedded != null && Math.abs(amt) - embedded <= 0.01) {
-      // force this row to Cash Back regardless of other rules
       return {
         ...r,
         category: "Cash Back",
@@ -464,16 +554,21 @@ export function applyCategoryRulesTo<T extends TxLike>(
     if (r.categoryOverride && r.categoryOverride.trim()) return r;
 
     let cat: string | undefined;
+    const ndRaw = normDescRaw(desc);
+    const ndNorm = normalizeForBrandMatch(desc);
 
-    // A) phrase rules first
-    if (!cat && phraseRules.length) {
-      const nd = normDesc(desc);
-      const hit = phraseRules.find((pr) => nd.includes(pr.term));
+    // A) User-defined phrase rules (disambiguators) first
+    if (!cat && userPhraseRules.length) {
+      const hit = userPhraseRules.find(
+        (pr) =>
+          ndRaw.includes(pr.termRaw) ||
+          (pr.termNorm.length >= 2 && ndNorm.includes(pr.termNorm))
+      );
       if (hit) cat = hit.category;
     }
 
-    // B) alias/tok rules next
-    if (!cat) {
+    // B) User-defined alias/tok rules next (always beat seeded defaults!)
+    if (!cat && map.size) {
       const alias = aliasFn ? aliasFn(stripAuthAndCard(desc)) : null;
       const keys = candidateKeys(desc, alias);
       for (const k of keys) {
@@ -487,7 +582,17 @@ export function applyCategoryRulesTo<T extends TxLike>(
       }
     }
 
-    // C) auto-infer last
+    // C) Seeded phrase rules next
+    if (!cat && seedPhraseRules.length) {
+      const hit = seedPhraseRules.find(
+        (pr) =>
+          ndRaw.includes(pr.termRaw) ||
+          (pr.termNorm.length >= 2 && ndNorm.includes(pr.termNorm))
+      );
+      if (hit) cat = hit.category;
+    }
+
+    // D) Built-in BRAND_MAP / auto-infer last
     if (!cat && amt !== 0) {
       const auto = autoInferCategory(desc, amt);
       if (auto) cat = auto;
@@ -522,9 +627,13 @@ export function upsertCategoryRules(
     }
 
     const idx = rules.findIndex((r) => r.key === key);
-    if (idx >= 0)
+    if (idx >= 0) {
+      // Never let a background seed overwrite an existing user-defined rule
+      if (source === "seed" && rules[idx].source !== "seed") continue;
       rules[idx] = { ...rules[idx], category: safeCategory, source };
-    else rules.push({ key, category: safeCategory, source });
+    } else {
+      rules.push({ key, category: safeCategory, source });
+    }
   }
   writeCatRules(rules);
 }

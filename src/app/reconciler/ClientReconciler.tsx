@@ -30,6 +30,7 @@ import {
   readCatRules,
   applyCategoryRulesTo,
   upsertCategoryRules,
+  deriveRuleKeysForEdit,
   isPaymentIntermediary,
 } from "@/lib/categoryRules";
 import { applyAlias } from "@/lib/aliases";
@@ -66,6 +67,24 @@ function calcStatementTotals(rows: { amount?: number }[]) {
     deposits: +deposits.toFixed(2),
     withdrawals: +withdrawals.toFixed(2),
   };
+}
+
+function applySavedOverrides<
+  T extends {
+    date?: string;
+    description?: string;
+    amount?: number;
+    categoryOverride?: string;
+  },
+>(rows: T[]): T[] {
+  const overrides = readOverrides();
+  if (!Object.keys(overrides).length) return rows;
+  return rows.map((r) => {
+    if (r.categoryOverride && r.categoryOverride.trim()) return r;
+    const k = keyForTx(r.date || "", r.description || "", r.amount ?? 0);
+    const ov = overrides[k];
+    return ov ? { ...r, categoryOverride: ov } : r;
+  });
 }
 
 function Panel(props: React.HTMLAttributes<HTMLDivElement>) {
@@ -171,7 +190,8 @@ export default function ReconcilerPage() {
         base = res.txs;
       }
 
-      const withRules = applyCategoryRulesTo(rules, base, applyAlias);
+      const withOverrides = applySavedOverrides(base);
+      const withRules = applyCategoryRulesTo(rules, withOverrides, applyAlias);
       let normalized = withCanonicalCategories(withRules, { isDemo });
       normalized = tagCashBackLine(normalized);
 
@@ -226,7 +246,8 @@ export default function ReconcilerPage() {
         const res = rebuildFromPages(sanitized, s.stmtYear, applyAlias);
         base = res.txs;
       }
-      const withRules = applyCategoryRulesTo(rules, base, applyAlias);
+      const withOverrides = applySavedOverrides(base);
+      const withRules = applyCategoryRulesTo(rules, withOverrides, applyAlias);
       let normalized = withCanonicalCategories(withRules, { isDemo: false });
       normalized = tagCashBackLine(normalized);
       setTransactions(normalized);
@@ -264,7 +285,8 @@ export default function ReconcilerPage() {
       const res = rebuildFromPages(sanitized, s.stmtYear, applyAlias);
       base = res.txs;
     }
-    const withRules = applyCategoryRulesTo(rules, base, applyAlias);
+    const withOverrides = applySavedOverrides(base);
+    const withRules = applyCategoryRulesTo(rules, withOverrides, applyAlias);
     let normalized = withCanonicalCategories(withRules, { isDemo });
     normalized = tagCashBackLine(normalized);
 
@@ -296,7 +318,8 @@ export default function ReconcilerPage() {
       const res = rebuildFromPages(sanitized, s.stmtYear, applyAlias);
       base = res.txs;
     }
-    const withRules = applyCategoryRulesTo(rules, base, applyAlias);
+    const withOverrides = applySavedOverrides(base);
+    const withRules = applyCategoryRulesTo(rules, withOverrides, applyAlias);
     let normalized = withCanonicalCategories(withRules, { isDemo });
     normalized = tagCashBackLine(normalized);
 
@@ -591,7 +614,7 @@ export default function ReconcilerPage() {
 
                                 ensureCategoryExists(label);
 
-                                // Keys from description (phrases for disambiguation)
+                                // Keys from description (persistent merchant rule + any brand disambiguators)
                                 const aliasLabel =
                                   applyAlias(
                                     stripAuthAndCard(t.description || "")
@@ -599,6 +622,11 @@ export default function ReconcilerPage() {
                                 const phraseKeys = buildDisambiguatorPhrases(
                                   t.description || "",
                                   aliasLabel
+                                );
+                                const ruleKeys = deriveRuleKeysForEdit(
+                                  t.description || "",
+                                  aliasLabel,
+                                  phraseKeys
                                 );
 
                                 // Per-tx override (idempotent)
@@ -609,8 +637,13 @@ export default function ReconcilerPage() {
                                 );
                                 writeOverride(k, label);
 
-                                if (phraseKeys.length)
-                                  upsertCategoryRules(phraseKeys, label);
+                                if (ruleKeys.length) {
+                                  upsertCategoryRules(
+                                    ruleKeys,
+                                    label,
+                                    aliasLabel ? "alias" : "token"
+                                  );
+                                }
 
                                 // BEFORE map for diff
                                 const before = new Map(

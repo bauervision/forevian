@@ -143,17 +143,31 @@ let applyingRemote = false;
 let unsubs: Unsubscribe[] = [];
 
 const timers = new Map<string, ReturnType<typeof setTimeout>>();
+const pendingWriteVersions = new Map<string, number>();
+const deferredPushes = new Map<string, () => void>();
+
+function hasPendingLocalWrite(key: string): boolean {
+  return timers.has(key) || pendingWriteVersions.has(key);
+}
 
 function scheduleWrite(key: string, fn: () => Promise<void>, wait = 350) {
   const prev = timers.get(key);
   if (prev) clearTimeout(prev);
+  const ver = (pendingWriteVersions.get(key) ?? 0) + 1;
+  pendingWriteVersions.set(key, ver);
   timers.set(
     key,
     setTimeout(() => {
       timers.delete(key);
-      fn().catch((err) => {
-        console.error(`[householdSync write:${key}]`, err);
-      });
+      fn()
+        .catch((err) => {
+          console.error(`[householdSync write:${key}]`, err);
+        })
+        .finally(() => {
+          if (pendingWriteVersions.get(key) === ver) {
+            pendingWriteVersions.delete(key);
+          }
+        });
     }, wait)
   );
 }
@@ -166,6 +180,16 @@ function canPushNow(): boolean {
     !applyingRemote &&
     !isDemoPath()
   );
+}
+
+function enqueueOrPush(key: string, runner: () => void) {
+  if (typeof window === "undefined" || applyingRemote || isDemoPath()) return;
+  if (!activeHouseholdId) return;
+  if (!initialHydrated) {
+    deferredPushes.set(key, runner);
+    return;
+  }
+  runner();
 }
 
 export function getActiveHouseholdId(): string | null {
@@ -255,16 +279,27 @@ export function startHouseholdSync(
         !initialHydrated && remoteCount === 0 && localCount > 0;
 
       if (!preserveLocalForMigration) {
+        // Merge remote statements while preserving any local statements that have
+        // pending/in-flight outbound writes so an older server ack never rolls back edits.
+        const mergedMap: Record<string, StatementSnapshot> = { ...remoteMap };
+        for (const [id, localSnap] of Object.entries(localIdx)) {
+          if (hasPendingLocalWrite(`stmt-del:${id}`)) {
+            delete mergedMap[id];
+          } else if (hasPendingLocalWrite(`stmt:${id}`)) {
+            mergedMap[id] = localSnap;
+          }
+        }
+
         applyingRemote = true;
         try {
-          const nextRaw = JSON.stringify(remoteMap);
+          const nextRaw = JSON.stringify(mergedMap);
           const prevRaw = localStorage.getItem(REAL_STMTS_KEY);
           if (prevRaw !== nextRaw) {
             localStorage.setItem(REAL_STMTS_KEY, nextRaw);
             // Ensure currentId points to a valid statement if current is missing
             const cur = localStorage.getItem(REAL_CUR_KEY) || "";
-            if (!cur || !remoteMap[cur]) {
-              const latest = Object.values(remoteMap).sort(
+            if (!cur || !mergedMap[cur]) {
+              const latest = Object.values(mergedMap).sort(
                 (a, b) => b.stmtYear - a.stmtYear || b.stmtMonth - a.stmtMonth
               )[0];
               localStorage.setItem(REAL_CUR_KEY, latest?.id ?? "");
@@ -277,7 +312,13 @@ export function startHouseholdSync(
         }
       }
 
+      const wasHydrated = initialHydrated;
       initialHydrated = true;
+      if (!wasHydrated && !preserveLocalForMigration && deferredPushes.size) {
+        const queued = Array.from(deferredPushes.values());
+        deferredPushes.clear();
+        for (const run of queued) run();
+      }
       markSynced();
     },
     (err) => {
@@ -297,6 +338,8 @@ export function startHouseholdSync(
       householdStateDocRef(householdId, stateKey),
       (snap) => {
         if (!snap.exists()) return;
+        // Do not overwrite local state while a newer local write for this key is still in flight
+        if (hasPendingLocalWrite(stateKey)) return;
         const data = snap.data() as T;
         applyingRemote = true;
         let changed = false;
@@ -416,6 +459,8 @@ export function stopHouseholdSync() {
   unsubs = [];
   for (const t of timers.values()) clearTimeout(t);
   timers.clear();
+  pendingWriteVersions.clear();
+  deferredPushes.clear();
   activeHouseholdId = null;
   initialHydrated = false;
 }
@@ -423,63 +468,77 @@ export function stopHouseholdSync() {
 /* --------------------- outbound cloud push helpers ---------------------- */
 
 export function pushStatementToCloud(s: StatementSnapshot) {
-  if (!canPushNow() || !activeHouseholdId || !s?.id) return;
-  const hid = activeHouseholdId;
-  const payload = stripUndefined({
-    ...s,
-    updatedAt: serverTimestamp(),
-  });
-  scheduleWrite(`stmt:${s.id}`, async () => {
-    await setDoc(householdStatementDocRef(hid, s.id), payload, { merge: true });
+  if (!s?.id) return;
+  enqueueOrPush(`stmt:${s.id}`, () => {
+    if (!canPushNow() || !activeHouseholdId) return;
+    const hid = activeHouseholdId;
+    const payload = stripUndefined({
+      ...s,
+      updatedAt: serverTimestamp(),
+    });
+    scheduleWrite(`stmt:${s.id}`, async () => {
+      await setDoc(householdStatementDocRef(hid, s.id), payload, {
+        merge: true,
+      });
+    });
   });
 }
 
 export function deleteStatementFromCloud(statementId: string) {
-  if (!canPushNow() || !activeHouseholdId || !statementId) return;
-  const hid = activeHouseholdId;
-  scheduleWrite(`stmt-del:${statementId}`, async () => {
-    await deleteDoc(householdStatementDocRef(hid, statementId));
+  if (!statementId) return;
+  enqueueOrPush(`stmt-del:${statementId}`, () => {
+    if (!canPushNow() || !activeHouseholdId) return;
+    const hid = activeHouseholdId;
+    scheduleWrite(`stmt-del:${statementId}`, async () => {
+      await deleteDoc(householdStatementDocRef(hid, statementId));
+    });
   });
 }
 
 export function pushCategoriesToCloud(categories: Category[]) {
-  if (!canPushNow() || !activeHouseholdId) return;
-  const hid = activeHouseholdId;
-  const payload = stripUndefined({
-    categories,
-    updatedAt: serverTimestamp(),
-  });
-  scheduleWrite("categories", async () => {
-    await setDoc(householdStateDocRef(hid, "categories"), payload, {
-      merge: true,
+  enqueueOrPush("categories", () => {
+    if (!canPushNow() || !activeHouseholdId) return;
+    const hid = activeHouseholdId;
+    const payload = stripUndefined({
+      categories,
+      updatedAt: serverTimestamp(),
+    });
+    scheduleWrite("categories", async () => {
+      await setDoc(householdStateDocRef(hid, "categories"), payload, {
+        merge: true,
+      });
     });
   });
 }
 
 export function pushCategoryRulesToCloud(rules: CategoryRule[]) {
-  if (!canPushNow() || !activeHouseholdId) return;
-  const hid = activeHouseholdId;
-  const payload = stripUndefined({
-    rules,
-    updatedAt: serverTimestamp(),
-  });
-  scheduleWrite("categoryRules", async () => {
-    await setDoc(householdStateDocRef(hid, "categoryRules"), payload, {
-      merge: true,
+  enqueueOrPush("categoryRules", () => {
+    if (!canPushNow() || !activeHouseholdId) return;
+    const hid = activeHouseholdId;
+    const payload = stripUndefined({
+      rules,
+      updatedAt: serverTimestamp(),
+    });
+    scheduleWrite("categoryRules", async () => {
+      await setDoc(householdStateDocRef(hid, "categoryRules"), payload, {
+        merge: true,
+      });
     });
   });
 }
 
 export function pushOverridesToCloud(map: CatOverrideMap) {
-  if (!canPushNow() || !activeHouseholdId) return;
-  const hid = activeHouseholdId;
-  const payload = stripUndefined({
-    map,
-    updatedAt: serverTimestamp(),
-  });
-  scheduleWrite("overrides", async () => {
-    await setDoc(householdStateDocRef(hid, "overrides"), payload, {
-      merge: true,
+  enqueueOrPush("overrides", () => {
+    if (!canPushNow() || !activeHouseholdId) return;
+    const hid = activeHouseholdId;
+    const payload = stripUndefined({
+      map,
+      updatedAt: serverTimestamp(),
+    });
+    scheduleWrite("overrides", async () => {
+      await setDoc(householdStateDocRef(hid, "overrides"), payload, {
+        merge: true,
+      });
     });
   });
 }
