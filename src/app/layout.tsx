@@ -6,6 +6,7 @@ import Navbar from "@/components/Navbar";
 import LocalMigrationBanner from "@/components/LocalMigrationBanner";
 import ClientProviders from "./ClientProviders";
 import Footer from "@/components/Footer";
+import BackToTop from "@/components/BackToTop";
 import PwaRegister from "@/components/PwaRegister";
 
 const geistSans = Geist({
@@ -68,6 +69,7 @@ export default function RootLayout({
 
           <main className="flex-grow pt-4">{children}</main>
           <Footer />
+          <BackToTop />
         </ClientProviders>
       </body>
     </html>

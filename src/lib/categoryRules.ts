@@ -147,6 +147,24 @@ const STOP = new Set([
   "beach",
   "newport",
   "news",
+  "suffolk",
+  "hampton",
+  "portsmouth",
+  "williamsburg",
+  "yorktown",
+  "poquoson",
+  "smithfield",
+  "greenbrier",
+  "kempsville",
+  "hilltop",
+  "oceanfront",
+  "selden",
+  "blvd",
+  "pkwy",
+  "hwy",
+  "ste",
+  "suite",
+  "usa",
 ]);
 
 // Reward-like categories we should NEVER apply to expenses (negatives)
@@ -175,7 +193,6 @@ export const PAYMENT_INTERMEDIARY_TOKENS = new Set([
   "wepay",
   "braintree",
   "inst",
-  "instant",
   "transfer",
   "xfer",
   "ach",
@@ -201,9 +218,7 @@ export const PAYMENT_INTERMEDIARY_TOKENS = new Set([
 
 export function isPaymentIntermediary(desc: string): boolean {
   const s = String(desc || "").toLowerCase();
-  return /\b(paypal|pypl|venmo|zelle|cash\s*app|cashapp|sq\s*\*|tst\s*\*|sp\s*\*)\b/i.test(
-    s
-  );
+  return /\b(paypal|pypl|venmo|zelle|cash\s*app|cashapp)\b/i.test(s);
 }
 
 // Generic, too-broad unigrams we won't keep as rules
@@ -310,10 +325,10 @@ export function deriveRuleKeysForEdit(
   const out: string[] = [...extraPhraseKeys];
   const raw = String(desc || "");
 
-  // 1) Explicit alias (strongest)
+  // 1) Explicit alias (strongest) — still continue to emit the merchant token key
+  //    so components reading different alias stores stay 100% consistent.
   if (aliasLabel && aliasLabel.trim()) {
     out.push(`alias:${aliasLabel.trim().toLowerCase()}`);
-    return Array.from(new Set(out));
   }
 
   // 2) Specific banking/payment patterns (never for P2P intermediaries)
@@ -323,14 +338,42 @@ export function deriveRuleKeysForEdit(
     return Array.from(new Set(out));
   }
 
-  // 3) Normalized merchant token key (prefer 2-word vendor phrase like tok:chick_fil,
-  //    else strong 4+ char unigram like tok:netflix or tok:target).
+  // 3) Normalized merchant token key (prefer 2-word vendor phrase like tok:chick_fil
+  //    or tok:instant_ink, else strong 4+ char unigram like tok:netflix or tok:target).
   const toks = normalizeTokens(raw);
   const phrase = vendorPhrase(toks);
   if (phrase && phrase.includes("_") && !isWeakTokenKey(phrase)) {
     out.push(`tok:${phrase}`);
   } else if (toks[0] && !isWeakTokenKey(toks[0])) {
     out.push(`tok:${toks[0]}`);
+  } else if (!isPaymentIntermediary(raw)) {
+    // 4) Fallback for short-token merchants (e.g. "CVS #0412", "KFC #123", "UPS", "HP *Instant Ink"):
+    //    derive a clean user phrase rule (str:) stripped of auth/card/dates/phone/store#/state.
+    const cleanMerchant = stripAuthAndCard(raw)
+      .replace(/^\s*\d{1,2}\/\d{1,2}\s+/, "")
+      .replace(
+        /^\s*(?:purchase|recurring\s+payment)\s+authorized\s+on\s+\d{1,2}\/\d{1,2}\s*/i,
+        ""
+      )
+      .replace(/\b\d{3}[-\s]?\d{3}[-\s]?\d{4}\b/g, " ")
+      .replace(/#\s*\d+/g, " ")
+      .replace(/\b\d+\b/g, " ")
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, " ")
+      .trim()
+      .split(" ")
+      .filter((w) => w && !STOP.has(w) && !PAYMENT_INTERMEDIARY_TOKENS.has(w))
+      .slice(0, 3)
+      .join(" ");
+
+    if (
+      cleanMerchant.length >= 3 &&
+      !STOP.has(cleanMerchant) &&
+      !BAD_UNIGRAMS.has(cleanMerchant) &&
+      !PAYMENT_INTERMEDIARY_TOKENS.has(cleanMerchant)
+    ) {
+      out.push(`str:${cleanMerchant}`);
+    }
   }
 
   return Array.from(new Set(out));
@@ -550,20 +593,34 @@ export function applyCategoryRulesTo<T extends TxLike>(
       } as T;
     }
 
-    // --- Respect explicit override if present ---
-    if (r.categoryOverride && r.categoryOverride.trim()) return r;
+    // --- Respect explicit override if present (ignore stale "Uncategorized" overrides) ---
+    if (
+      r.categoryOverride &&
+      r.categoryOverride.trim() &&
+      r.categoryOverride.trim().toLowerCase() !== "uncategorized"
+    ) {
+      return r;
+    }
 
     let cat: string | undefined;
     const ndRaw = normDescRaw(desc);
     const ndNorm = normalizeForBrandMatch(desc);
 
-    // A) User-defined phrase rules (disambiguators) first
+    // A) User-defined phrase rules (disambiguators & short-token merchants) first
     if (!cat && userPhraseRules.length) {
-      const hit = userPhraseRules.find(
-        (pr) =>
+      const hit = userPhraseRules.find((pr) => {
+        if (pr.termNorm.length <= 3) {
+          // Short 3-char merchant codes like "cvs", "kfc", "ups" must match on word boundaries
+          const rx = new RegExp(
+            `(?:^|\\s)${pr.termNorm.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?:\\s|$)`
+          );
+          return rx.test(ndNorm);
+        }
+        return (
           ndRaw.includes(pr.termRaw) ||
           (pr.termNorm.length >= 2 && ndNorm.includes(pr.termNorm))
-      );
+        );
+      });
       if (hit) cat = hit.category;
     }
 

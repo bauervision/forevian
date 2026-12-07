@@ -113,6 +113,8 @@ export const BRAND_MAP: Record<string, string[]> = {
     "youtube premium",
     "audible",
     "prime video",
+    "hp instant ink",
+    "instant ink",
   ],
 
   "Vehicle/City Related": [

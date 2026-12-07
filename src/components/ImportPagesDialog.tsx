@@ -4,6 +4,7 @@
 import * as React from "react";
 import { CheckCircle2, FileText, FileUp, Loader2 } from "lucide-react";
 import { useAliases } from "@/app/providers/AliasesProvider";
+import { applyAlias as applyLegacyAlias } from "@/lib/aliases";
 import type { TxRow } from "@/lib/types";
 import type {
   ParsedStatementResponse,
@@ -308,7 +309,11 @@ export default function ImportStatementWizard({
     setSpender,
   } = useSpenders();
   const { profile } = useImportProfile();
-  const { applyAlias } = useAliases();
+  const { applyAlias: applyMerchantAlias } = useAliases();
+  const applyAlias = React.useCallback(
+    (desc: string) => applyMerchantAlias(desc) || applyLegacyAlias(desc),
+    [applyMerchantAlias]
+  );
 
   const ensureLocal = useEnsureCategoryExistsLocal();
   React.useEffect(() => {
