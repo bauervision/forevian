@@ -17,6 +17,7 @@ import {
   type StatementSnapshot,
 } from "@/lib/statements";
 import { CLOUD_SYNC_EVENT } from "@/lib/householdSync";
+import { useSpenders } from "@/lib/spenders";
 import {
   useSelectedStatementId,
   useClientSearchParam,
@@ -270,23 +271,23 @@ export default function ClientDashboard() {
     [viewRows]
   );
 
-  // Spender mapping (demo vs real names)
+  const { map: spenderMap } = useSpenders();
+
+  // Spender mapping (live household card labels with legacy fallback)
   const CARD_TO_SPENDER = React.useMemo<Record<string, string>>(
-    () =>
-      isDemo
-        ? { "5280": "Husband", "0161": "Wife" }
-        : { "5280": "Mike", "0161": "Beth" },
-    [isDemo]
+    () => ({ "5280": "Mike", "0161": "Beth", ...spenderMap }),
+    [spenderMap]
   );
 
   const bySpender = React.useMemo(() => {
     const map: Record<string, number> = {};
     for (const r of viewRows) {
       if (r.amount >= 0) continue;
+      const mapped = r.cardLast4 ? CARD_TO_SPENDER[r.cardLast4] : undefined;
       const explicit = (r.user || "").trim();
       const who =
-        explicit ||
-        (r.cardLast4 ? CARD_TO_SPENDER[r.cardLast4] : undefined) ||
+        mapped ||
+        (explicit && explicit !== "Unknown" ? explicit : undefined) ||
         "Joint";
       map[who] = (map[who] ?? 0) + Math.abs(r.amount);
     }

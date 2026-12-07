@@ -27,6 +27,7 @@ import {
 } from "lucide-react";
 import BrandLogoDialog from "@/components/BrandLogoDialog";
 import ProtectedRoute from "@/components/ProtectedRoute";
+import { useSpenders } from "@/lib/spenders";
 import {
   useClientSearchParam,
   useSelectedStatementId,
@@ -275,12 +276,10 @@ function SpenderInner({ slug, isDemo }: { slug: string; isDemo: boolean }) {
   const demoRoute = useIsDemo();
   const base = demoRoute ? "/demo" : "";
 
+  const { map: spenderMap } = useSpenders();
   const CARD_TO_SPENDER = React.useMemo<Record<string, string>>(
-    () =>
-      demoRoute
-        ? { "5280": "Husband", "0161": "Wife" }
-        : { "5280": "Mike", "0161": "Beth" },
-    [demoRoute]
+    () => ({ "5280": "Mike", "0161": "Beth", ...spenderMap }),
+    [spenderMap]
   );
 
   const spender = normalizeSlugToSpender(slug);

@@ -126,14 +126,21 @@ export function extractStatementSummary(text: string): DetectedStatementMeta {
     }
   }
 
-  // 2) Infer month
+  // 2) Infer month (prefer statement ending date: e.g. 10/27–11/25 is the November statement)
   let stmtMonth: number | null = null;
-  const beginMonth = txt.match(
-    /Beginning\s+balance\s+on\s+(\d{1,2})\/\d{1,2}/i
-  );
-  if (beginMonth) {
-    const mm = Number(beginMonth[1]);
+  const endMonth = txt.match(/Ending\s+balance\s+on\s+(\d{1,2})\/\d{1,2}/i);
+  if (endMonth) {
+    const mm = Number(endMonth[1]);
     if (mm >= 1 && mm <= 12) stmtMonth = mm;
+  }
+  if (!stmtMonth) {
+    const feeEndMonth = txt.match(
+      /(?:Fee|Statement)\s+period\s+\d{1,2}\/\d{1,2}\/\d{4}\s*[-–—]\s*(\d{1,2})\/\d{1,2}\/\d{4}/i
+    );
+    if (feeEndMonth) {
+      const mm = Number(feeEndMonth[1]);
+      if (mm >= 1 && mm <= 12) stmtMonth = mm;
+    }
   }
   if (!stmtMonth) {
     const named = txt.match(
@@ -141,6 +148,15 @@ export function extractStatementSummary(text: string): DetectedStatementMeta {
     );
     if (named) {
       stmtMonth = MONTH_NAMES[named[1].toLowerCase()] ?? null;
+    }
+  }
+  if (!stmtMonth) {
+    const beginMonth = txt.match(
+      /Beginning\s+balance\s+on\s+(\d{1,2})\/\d{1,2}/i
+    );
+    if (beginMonth) {
+      const mm = Number(beginMonth[1]);
+      if (mm >= 1 && mm <= 12) stmtMonth = mm;
     }
   }
   if (!stmtMonth) {
@@ -283,7 +299,7 @@ const PAGE_NOISE_RX =
   /^(?:Page\s+\d+\s+of\s+\d+|Account\s+number\s*:|Wells\s+Fargo\s+.*Checking|Transaction\s+history\s*\(continued\)|Questions\?|Available\s+by\s+phone|Online\s*:|Write\s*:|TTY\/TDD|©\s*\d{4})/i;
 
 const SECTION_STOP_RX =
-  /^(?:Monthly\s+service\s+fee\s+summary|Summary\s+of\s+checks\s+written|Account\s+transaction\s+fees\s+summary|Worksheet\s+to\s+balance|Important\s+Account\s+Information|General\s+statement\s+policies|Daily\s+(?:ending|ledger)\s+balance|Ending\s+daily\s+balance\s+summary|Interest\s+summary|Overdraft\s+and\s+Returned\s+Item\s+Fees)/i;
+  /^(?:Monthly\s+service\s+fee\s+summary|Summary\s+of\s+checks\s+written|Checks\s+written\b|Account\s+transaction\s+fees\s+summary|Worksheet\s+to\s+balance|Important\s+Account\s+Information|General\s+statement\s+policies|Daily\s+(?:ending|ledger)?\s*balance(?:\s+summary)?|Ending\s+daily\s+balance\s+summary|Interest\s+summary|Overdraft\s+and\s+Returned\s+Item\s+Fees|Fee\s+summary)/i;
 
 const TX_TABLE_STOP_ROW_RX =
   /^(?:Totals\b|Ending\s+balance\s+on\b|Beginning\s+balance\s+on\b|Total\s+(?:deposits|withdrawals|additions|subtractions|credits|debits|purchases|payments|checks)\b)/i;
@@ -474,6 +490,10 @@ function detectColumnHeader(
       (c): c is ColSpan => !!c
     );
     if (!moneyCols.length) return null;
+
+    // Reject check-summary / fee-summary mini-tables like "Number | Date | Amount"
+    // that have no Description column and no Deposits/Withdrawals columns.
+    if (!desc && !deposit && !withdrawal) return null;
 
     const firstMoneyLeft = Math.min(...moneyCols.map((c) => c.left));
     return {
@@ -709,6 +729,7 @@ export function extractTransactionsFromPdfPages(pageRowsList: VisualRow[][]): {
 } {
   let layout: ColumnLayout | null = null;
   let inTable = false;
+  let inIgnoredSection = false;
   let sectionHint: "credit" | "debit" | null = null;
   let currentDate: string | null = null;
   let active: DraftPdfTx | null = null;
@@ -733,11 +754,21 @@ export function extractTransactionsFromPdfPages(pageRowsList: VisualRow[][]): {
         continue;
       }
 
+      // Explicit transaction history heading clears ignored-section lock
+      if (/^(?:Transaction\s+history|Account\s+activity)\b/i.test(text)) {
+        inIgnoredSection = false;
+      }
+
       // Check for trailing non-transaction sections (Monthly service fee summary, Summary of checks written, etc.)
       if (SECTION_STOP_RX.test(text)) {
         flushActive();
         inTable = false;
+        inIgnoredSection = true;
         sectionHint = null;
+        continue;
+      }
+
+      if (inIgnoredSection) {
         continue;
       }
 
@@ -779,6 +810,10 @@ export function extractTransactionsFromPdfPages(pageRowsList: VisualRow[][]): {
             if (col === "withdrawal" && val !== null) totalsWithdrawals = val;
           }
           inTable = false;
+          // Full checking Transaction History has reached its Totals row; ignore trailing recap tables
+          if (layout.deposit && layout.withdrawal) {
+            inIgnoredSection = true;
+          }
         }
         continue;
       }

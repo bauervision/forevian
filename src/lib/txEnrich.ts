@@ -13,10 +13,24 @@ export function stripAuthAndCard(desc: string): string {
   return out;
 }
 
-// Map card last4 → human
-export function userFromLast4(last4: string): "Mike" | "Beth" | "Unknown" {
-  if (last4 === "5280") return "Mike";
-  if (last4 === "0161") return "Beth";
+// Map card last4 → saved household spender label (falls back to legacy defaults)
+export function userFromLast4(last4: string): string {
+  const digits = String(last4 ?? "").replace(/\D/g, "");
+  const key = digits ? digits.slice(-4).padStart(4, "0") : "";
+  if (key && typeof window !== "undefined") {
+    try {
+      const raw = localStorage.getItem("ui.spenders.map.v1");
+      if (raw) {
+        const map = JSON.parse(raw) as Record<string, string>;
+        const label = map?.[key]?.trim();
+        if (label) return label;
+      }
+    } catch {
+      // fall through
+    }
+  }
+  if (key === "5280") return "Mike";
+  if (key === "0161") return "Beth";
   return "Unknown";
 }
 

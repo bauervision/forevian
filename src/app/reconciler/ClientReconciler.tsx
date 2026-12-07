@@ -767,10 +767,11 @@ export default function ReconcilerPage() {
 
                       {showUserCol && (
                         <td className="p-2">
-                          {t.user ??
-                            (t.cardLast4
+                          {t.cardLast4
+                            ? userFromLast4(t.cardLast4) !== "Unknown"
                               ? userFromLast4(t.cardLast4)
-                              : "Joint")}
+                              : (t.user ?? "Unknown")
+                            : (t.user ?? "Joint")}
                         </td>
                       )}
                       <td className="p-2 text-right text-rose-400">

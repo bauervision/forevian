@@ -26,6 +26,7 @@ import { catToSlug, findCategoryBySlug, slugToPretty } from "@/lib/slug";
 import { useCategories } from "@/app/providers/CategoriesProvider";
 import { iconForCategory, IconFromKey, IconKey, isIconKey } from "@/lib/icons";
 import ProtectedRoute from "@/components/ProtectedRoute";
+import { useSpenders } from "@/lib/spenders";
 import { useSyncSelectedStatement } from "@/lib/useSyncSelectedStatement";
 import { normalizePageText } from "@/lib/textNormalizer";
 import { rebuildFromPages } from "@/lib/import/reconcile";
@@ -617,12 +618,10 @@ function CategoryInner({
     [rows]
   );
 
+  const { map: spenderMap } = useSpenders();
   const CARD_TO_SPENDER = React.useMemo<Record<string, string>>(
-    () =>
-      isDemo
-        ? { "5280": "Husband", "0161": "Wife" }
-        : { "5280": "Mike", "0161": "Beth" },
-    [isDemo]
+    () => ({ "5280": "Mike", "0161": "Beth", ...spenderMap }),
+    [spenderMap]
   );
 
   return (

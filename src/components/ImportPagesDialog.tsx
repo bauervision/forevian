@@ -230,6 +230,16 @@ function suspectPolarity(t: { description: string; amount: number }) {
   const amt = +(t.amount ?? 0);
   const d = (t.description || "").toUpperCase();
 
+  // Explicit outgoing transfers / purchases are never deposit false-positives
+  if (
+    amt < 0 &&
+    /\b(ONLINE\s+TRANSFER\s+TO|TRANSFER\s+TO|ZELLE\s+TO|PURCHASE\s+AUTHORIZED|RECURRING\s+PAYMENT)\b/.test(
+      d
+    )
+  ) {
+    return null;
+  }
+
   const depositHints = [
     "DEPOSIT",
     "EDEPOSIT",
@@ -239,7 +249,6 @@ function suspectPolarity(t: { description: string; amount: number }) {
     "REFUND",
     "PAYPAL TRANSFER",
     "PAYPAL CASHBACK",
-    "VAC",
     "VACP",
     "TREAS",
     "ACH CREDIT",
@@ -291,7 +300,12 @@ export default function ImportStatementWizard({
   seedYear,
   seedMonth,
 }: WizardProps) {
-  const { map: spenderMap, singleUser, ready: spendersReady } = useSpenders();
+  const {
+    map: spenderMap,
+    singleUser,
+    ready: spendersReady,
+    setSpender,
+  } = useSpenders();
   const { profile } = useImportProfile();
   const { applyAlias } = useAliases();
 
@@ -383,6 +397,37 @@ export default function ImportStatementWizard({
     return Array.from(s);
   }, [txs]);
 
+  const [cardLabelDrafts, setCardLabelDrafts] = React.useState<
+    Record<string, string>
+  >({});
+
+  // Seed Step 4 drafts from saved spenderMap whenever cards or saved map change
+  React.useEffect(() => {
+    if (!uniqueCards.length) return;
+    setCardLabelDrafts((prev) => {
+      let changed = false;
+      const next = { ...prev };
+      for (const l4 of uniqueCards) {
+        const key = canon(l4);
+        if (next[key] === undefined) {
+          next[key] = spenderMap[key] || "";
+          changed = true;
+        }
+      }
+      return changed ? next : prev;
+    });
+  }, [uniqueCards, spenderMap]);
+
+  const quickSpenderSuggestions = React.useMemo(() => {
+    const set = new Set<string>();
+    for (const v of Object.values(spenderMap || {})) {
+      const trimmed = (v || "").trim();
+      if (trimmed) set.add(trimmed);
+    }
+    set.add("Joint");
+    return Array.from(set);
+  }, [spenderMap]);
+
   const needsUserConfirmation = uniqueCards.length > 0;
 
   // Reset on open + load rules
@@ -398,6 +443,7 @@ export default function ImportStatementWizard({
     setCurrentDraft("");
     setEditingIndex(null);
     setTxs([]);
+    setCardLabelDrafts({});
     setParseErr(null);
     setPolarityOverrides({});
     try {
@@ -442,16 +488,21 @@ export default function ImportStatementWizard({
     parsedWithdrawals
   ).toFixed(2);
 
-  const depDelta = +(parsedDeposits - (inputs.totalDeposits ?? 0)).toFixed(2);
-  const wdrDelta = +(
-    parsedWithdrawals - (inputs.totalWithdrawals ?? 0)
-  ).toFixed(2);
-  const endDelta = +(
-    endingBalance -
-    ((inputs.beginningBalance ?? 0) +
-      (inputs.totalDeposits ?? 0) -
-      (inputs.totalWithdrawals ?? 0))
-  ).toFixed(2);
+  const cleanZero = (n: number) => (Math.abs(n) < 0.005 ? 0 : n);
+  const depDelta = cleanZero(
+    +(parsedDeposits - (inputs.totalDeposits ?? 0)).toFixed(2)
+  );
+  const wdrDelta = cleanZero(
+    +(parsedWithdrawals - (inputs.totalWithdrawals ?? 0)).toFixed(2)
+  );
+  const endDelta = cleanZero(
+    +(
+      endingBalance -
+      ((inputs.beginningBalance ?? 0) +
+        (inputs.totalDeposits ?? 0) -
+        (inputs.totalWithdrawals ?? 0))
+    ).toFixed(2)
+  );
 
   const allGreen =
     depDelta === 0 &&
@@ -506,6 +557,67 @@ export default function ImportStatementWizard({
       return da - db;
     });
   }, [suspect, depDelta]);
+
+  // Delta helper: surface rows matching an extra deposit/withdrawal delta or duplicate (date+amount) rows
+  const deltaCandidates = React.useMemo(() => {
+    const out: Array<{ idx: number; tx: (typeof txs)[number]; tag: string }> =
+      [];
+    const seenIdx = new Set<number>();
+
+    const checkDelta = (delta: number, wantPositive: boolean) => {
+      if (delta <= 0.01) return;
+      txs.forEach((t, idx) => {
+        const amt = t.amount ?? 0;
+        const rightSign = wantPositive ? amt > 0 : amt < 0;
+        if (!rightSign) return;
+        if (Math.abs(Math.abs(amt) - delta) <= 0.01 && !seenIdx.has(idx)) {
+          seenIdx.add(idx);
+          out.push({
+            idx,
+            tx: t,
+            tag: `Matches ${wantPositive ? "deposit" : "withdrawal"} delta (${money(delta)})`,
+          });
+        }
+      });
+    };
+
+    checkDelta(wdrDelta, false);
+    checkDelta(depDelta, true);
+
+    // Also flag exact duplicate (date + amount) rows when parsed total is over
+    if (wdrDelta > 0.01 || depDelta > 0.01) {
+      const groups = new Map<string, number[]>();
+      txs.forEach((t, idx) => {
+        const amt = t.amount ?? 0;
+        if ((wdrDelta > 0.01 && amt < 0) || (depDelta > 0.01 && amt > 0)) {
+          const k = `${t.date}|${amt.toFixed(2)}`;
+          const arr = groups.get(k) ?? [];
+          arr.push(idx);
+          groups.set(k, arr);
+        }
+      });
+      for (const indices of groups.values()) {
+        if (indices.length >= 2) {
+          for (const idx of indices) {
+            if (!seenIdx.has(idx)) {
+              seenIdx.add(idx);
+              out.push({
+                idx,
+                tx: txs[idx],
+                tag: "Possible duplicate (same date & amount)",
+              });
+            }
+          }
+        }
+      }
+    }
+
+    return out.slice(0, 12);
+  }, [txs, depDelta, wdrDelta]);
+
+  function removeParsedRow(idx: number) {
+    setTxs((rows) => rows.filter((_, i) => i !== idx));
+  }
 
   /* ---------- actions ---------- */
 
@@ -604,22 +716,22 @@ export default function ImportStatementWizard({
         setStmtMonth(d.stmtMonth);
         filled.push(`Month (${monthLabel(d.stmtMonth)})`);
       }
-      setInputs((prev) => {
-        const next = { ...prev };
-        if (d.beginningBalance !== null) {
-          next.beginningBalance = d.beginningBalance;
-          filled.push("Beginning balance");
-        }
-        if (d.totalDeposits !== null) {
-          next.totalDeposits = d.totalDeposits;
-          filled.push("Deposits");
-        }
-        if (d.totalWithdrawals !== null) {
-          next.totalWithdrawals = d.totalWithdrawals;
-          filled.push("Withdrawals");
-        }
-        return next;
-      });
+      if (d.beginningBalance !== null) filled.push("Beginning balance");
+      if (d.totalDeposits !== null) filled.push("Deposits");
+      if (d.totalWithdrawals !== null) filled.push("Withdrawals");
+      setInputs((prev) => ({
+        ...prev,
+        beginningBalance:
+          d.beginningBalance !== null
+            ? d.beginningBalance
+            : prev.beginningBalance,
+        totalDeposits:
+          d.totalDeposits !== null ? d.totalDeposits : prev.totalDeposits,
+        totalWithdrawals:
+          d.totalWithdrawals !== null
+            ? d.totalWithdrawals
+            : prev.totalWithdrawals,
+      }));
 
       if (json.kind === "pdf") {
         const normalized = json.pages.map((p) => normalizePageText(p));
@@ -770,6 +882,19 @@ export default function ImportStatementWizard({
   }
 
   function saveStatement() {
+    // Persist any card-last-4 label edits made in Step 4 to household spenders
+    const resolvedSpenderMap: Record<string, string> = { ...spenderMap };
+    for (const l4 of uniqueCards) {
+      const key = canon(l4);
+      const draftVal = (cardLabelDrafts[key] ?? "").trim();
+      if (draftVal) {
+        resolvedSpenderMap[key] = draftVal;
+        if (spenderMap[key] !== draftVal) {
+          setSpender(key, draftVal);
+        }
+      }
+    }
+
     const id = makeId(stmtYear, stmtMonth);
     const label = `${monthLabel(stmtMonth)} ${stmtYear}`;
     const existing = readIndex()[id];
@@ -788,10 +913,15 @@ export default function ImportStatementWizard({
         totalDeposits: inputs.totalDeposits ?? 0,
         totalWithdrawals: inputs.totalWithdrawals ?? 0,
       },
-      cachedTx: txs.map((t) => ({
-        ...t,
-        cardLast4: last4OrNull(t.cardLast4) ?? undefined,
-      })),
+      cachedTx: txs.map((t) => {
+        const l4 = last4OrNull(t.cardLast4) ?? undefined;
+        const mappedUser = l4 ? resolvedSpenderMap[canon(l4)] : undefined;
+        return {
+          ...t,
+          cardLast4: l4,
+          user: mappedUser || t.user,
+        };
+      }),
       normalizerVersion: NORMALIZER_VERSION,
     };
 
@@ -1403,6 +1533,50 @@ export default function ImportStatementWizard({
               </div>
             )}
 
+            {/* Delta Match / Duplicate Inspector */}
+            {!(depDelta === 0 && wdrDelta === 0) &&
+              deltaCandidates.length > 0 && (
+                <div className="rounded-xl border border-rose-500/40 bg-rose-950/20 p-3 text-sm space-y-2">
+                  <div className="font-medium text-rose-200">
+                    Rows likely causing the difference
+                  </div>
+                  <div className="divide-y divide-slate-800">
+                    {deltaCandidates.map(({ idx, tx, tag }) => (
+                      <div
+                        key={tx.id ?? idx}
+                        className="py-2 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs"
+                      >
+                        <div className="min-w-0">
+                          <div className="text-slate-100 font-medium truncate">
+                            {tx.date} · {tx.description}
+                          </div>
+                          <div className="text-rose-300/90 mt-0.5">
+                            {money(Math.abs(tx.amount ?? 0))} (
+                            {(tx.amount ?? 0) >= 0 ? "Deposit" : "Withdrawal"})
+                            · {tag}
+                          </div>
+                        </div>
+                        <div className="flex items-center gap-2 shrink-0">
+                          <ToolbarButton
+                            onClick={() => flipRowPolarity(idx)}
+                            className="px-2.5 py-1 text-xs"
+                          >
+                            Flip sign
+                          </ToolbarButton>
+                          <ToolbarButton
+                            variant="danger"
+                            onClick={() => removeParsedRow(idx)}
+                            className="px-2.5 py-1 text-xs"
+                          >
+                            Remove row
+                          </ToolbarButton>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
             {suspectSorted.length > 0 && (
               <div className="rounded-2xl border border-cyan-600/60 bg-cyan-600/10 p-3 mt-2">
                 <div className="text-sm font-semibold text-cyan-200 mb-2">
@@ -1556,7 +1730,7 @@ export default function ImportStatementWizard({
           </Panel>
         )}
 
-        {/* step 4 — read-only confirmation of user assignments */}
+        {/* step 4 — editable card-to-user assignments */}
         {step === 4 && (
           <Panel className="p-4 mt-4 space-y-4">
             <h3 className="font-semibold">4) Users</h3>
@@ -1573,43 +1747,88 @@ export default function ImportStatementWizard({
             ) : (
               <>
                 <p className="text-sm text-slate-300">
-                  We detected the following card last-4 values in this
-                  statement. We’ll assign them using your saved labels from
-                  onboarding.
+                  We detected these card last-4 values in this statement. Assign
+                  or update any card label below — changes save automatically to
+                  your Household cloud for future imports.
                 </p>
-                <div className="rounded-xl border border-slate-700 overflow-hidden">
+                <div className="rounded-xl border border-slate-700 overflow-x-auto">
                   <table className="w-full text-sm">
                     <thead className="bg-slate-800/60">
                       <tr>
-                        <th className="text-left p-2">Card</th>
-                        <th className="text-left p-2">Assigned user</th>
-                        <th className="text-left p-2">Status</th>
+                        <th className="text-left p-2.5">Card</th>
+                        <th className="text-left p-2.5">Assigned user</th>
+                        <th className="text-left p-2.5">Status</th>
                       </tr>
                     </thead>
                     <tbody>
                       {uniqueCards.map((l4) => {
-                        const name = spenderMap[canon(l4)] || "";
-                        const ok = !!name;
+                        const key = canon(l4);
+                        const val =
+                          cardLabelDrafts[key] ?? spenderMap[key] ?? "";
+                        const ok = val.trim().length > 0;
                         return (
                           <tr key={l4} className="border-t border-slate-800">
-                            <td className="p-2">•••• {l4}</td>
-                            <td className="p-2">
-                              {ok ? (
-                                name
-                              ) : (
-                                <span className="text-slate-400">
-                                  Unassigned
-                                </span>
-                              )}
+                            <td className="p-2.5 font-mono whitespace-nowrap">
+                              •••• {l4}
                             </td>
-                            <td className="p-2">
+                            <td className="p-2.5">
+                              <div className="flex flex-col gap-1.5">
+                                <input
+                                  type="text"
+                                  value={val}
+                                  placeholder="e.g. Mike, Beth, Joint"
+                                  onChange={(e) =>
+                                    setCardLabelDrafts((prev) => ({
+                                      ...prev,
+                                      [key]: e.target.value,
+                                    }))
+                                  }
+                                  onBlur={() => {
+                                    const trimmed = val.trim();
+                                    if (
+                                      trimmed &&
+                                      spenderMap[key] !== trimmed
+                                    ) {
+                                      setSpender(key, trimmed);
+                                    }
+                                  }}
+                                  className="w-full max-w-xs rounded-xl bg-slate-950 border border-slate-700 px-3 py-1.5 text-sm text-white placeholder-slate-500 focus:outline-none focus:border-cyan-400"
+                                />
+                                {quickSpenderSuggestions.length > 0 && (
+                                  <div className="flex flex-wrap gap-1.5">
+                                    {quickSpenderSuggestions.map((sug) => (
+                                      <button
+                                        key={sug}
+                                        type="button"
+                                        onClick={() => {
+                                          setCardLabelDrafts((prev) => ({
+                                            ...prev,
+                                            [key]: sug,
+                                          }));
+                                          setSpender(key, sug);
+                                        }}
+                                        className={`rounded-lg px-2 py-0.5 text-xs border transition-colors cursor-pointer ${
+                                          val.trim().toLowerCase() ===
+                                          sug.toLowerCase()
+                                            ? "border-cyan-400 bg-cyan-500/20 text-cyan-200"
+                                            : "border-slate-700 bg-slate-900 text-slate-300 hover:bg-slate-800"
+                                        }`}
+                                      >
+                                        {sug}
+                                      </button>
+                                    ))}
+                                  </div>
+                                )}
+                              </div>
+                            </td>
+                            <td className="p-2.5 whitespace-nowrap">
                               {ok ? (
                                 <span className="inline-block text-emerald-300 border border-emerald-500/70 bg-emerald-500/10 rounded-lg px-2 py-0.5 text-xs">
                                   ✓ Ready
                                 </span>
                               ) : (
                                 <span className="inline-block text-amber-300 border border-amber-500/70 bg-amber-500/10 rounded-lg px-2 py-0.5 text-xs">
-                                  ! No saved label
+                                  ! Needs label
                                 </span>
                               )}
                             </td>
@@ -1620,19 +1839,17 @@ export default function ImportStatementWizard({
                   </table>
                 </div>
 
-                {!uniqueCards.some((l4) => spenderMap?.[l4]) && (
-                  <div className="text-xs text-amber-300">
-                    Heads up: none of these cards have saved labels yet. You can
-                    finish now and adjust later in Settings → Users.
-                  </div>
-                )}
+                <div className="text-xs text-slate-400">
+                  Tip: You can also manage or remove old card numbers anytime
+                  under <strong>Profile &amp; Household</strong>.
+                </div>
               </>
             )}
 
             <div className="flex justify-between">
               <ToolbarButton onClick={() => setStep(3)}>← Back</ToolbarButton>
               <ToolbarButton variant="primary" onClick={saveStatement}>
-                Finish & Save
+                Finish &amp; Save
               </ToolbarButton>
             </div>
           </Panel>

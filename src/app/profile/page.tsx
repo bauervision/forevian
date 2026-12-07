@@ -6,8 +6,10 @@ import {
   Cloud,
   CloudUpload,
   Copy,
+  CreditCard,
   Download,
   Link2,
+  Plus,
   Share,
   Share2,
   Smartphone,
@@ -18,11 +20,13 @@ import ProtectedRoute from "@/components/ProtectedRoute";
 import { useAuth } from "../providers/AuthProvider";
 import { useHousehold } from "../providers/HouseholdProvider";
 import { usePwaInstall } from "@/lib/hooks/usePwaInstall";
+import { useSpenders } from "@/lib/spenders";
 import type { HouseholdInvite } from "@/lib/household";
 
 export default function ProfilePage() {
   const { user, signOut } = useAuth();
   const pwa = usePwaInstall();
+  const { map: spenderMap, setSpender, removeSpender } = useSpenders();
   const {
     household,
     members,
@@ -50,6 +54,36 @@ export default function ProfilePage() {
   const [copiedCode, setCopiedCode] = React.useState<string | null>(null);
   const [inviteErr, setInviteErr] = React.useState<string | null>(null);
   const [migrateMsg, setMigrateMsg] = React.useState<string | null>(null);
+  const [cardDrafts, setCardDrafts] = React.useState<Record<string, string>>(
+    {}
+  );
+  const [newCardLast4, setNewCardLast4] = React.useState("");
+  const [newCardLabel, setNewCardLabel] = React.useState("");
+  const [savedCardKey, setSavedCardKey] = React.useState<string | null>(null);
+
+  React.useEffect(() => {
+    setCardDrafts(spenderMap);
+  }, [spenderMap]);
+
+  const handleSaveCardLabel = (l4: string) => {
+    const label = (cardDrafts[l4] ?? "").trim();
+    if (!label) return;
+    setSpender(l4, label);
+    setSavedCardKey(l4);
+    window.setTimeout(() => setSavedCardKey(null), 1500);
+  };
+
+  const handleAddCard = (e: React.FormEvent) => {
+    e.preventDefault();
+    const digits = newCardLast4.replace(/\D/g, "").slice(-4);
+    const label = newCardLabel.trim();
+    if (digits.length !== 4 || !label) return;
+    setSpender(digits, label);
+    setNewCardLast4("");
+    setNewCardLabel("");
+    setSavedCardKey(digits);
+    window.setTimeout(() => setSavedCardKey(null), 1500);
+  };
 
   React.useEffect(() => {
     if (household?.name) setHouseholdName(household.name);
@@ -215,6 +249,118 @@ export default function ProfilePage() {
               Sign out
             </button>
           </div>
+        </section>
+
+        {/* Card & Spender Labels */}
+        <section className="rounded-2xl border border-slate-700 bg-slate-900 p-5 space-y-4">
+          <div className="flex items-center gap-2">
+            <CreditCard className="h-5 w-5 text-cyan-400" />
+            <h2 className="text-lg font-semibold text-white">
+              Card &amp; Spender Labels
+            </h2>
+          </div>
+          <p className="text-sm text-slate-300">
+            Map each debit or credit card’s last 4 digits to a spender name so
+            statements automatically tag who made each purchase. Changes sync
+            across your household.
+          </p>
+
+          {Object.keys(spenderMap).length > 0 ? (
+            <ul className="divide-y divide-slate-800 rounded-xl border border-slate-800 bg-slate-950/60">
+              {Object.entries(spenderMap)
+                .sort(([a], [b]) => a.localeCompare(b))
+                .map(([l4, savedLabel]) => {
+                  const draft = cardDrafts[l4] ?? savedLabel;
+                  const dirty = draft.trim() !== savedLabel;
+                  return (
+                    <li
+                      key={l4}
+                      className="px-3.5 py-2.5 flex flex-col sm:flex-row sm:items-center gap-2"
+                    >
+                      <span className="font-mono text-sm text-slate-200 w-24 shrink-0">
+                        •••• {l4}
+                      </span>
+                      <input
+                        type="text"
+                        value={draft}
+                        onChange={(e) =>
+                          setCardDrafts((prev) => ({
+                            ...prev,
+                            [l4]: e.target.value,
+                          }))
+                        }
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter") {
+                            e.preventDefault();
+                            handleSaveCardLabel(l4);
+                          }
+                        }}
+                        placeholder="Spender name"
+                        className="flex-1 rounded-xl bg-slate-900 border border-slate-700 px-3 py-1.5 text-sm text-white focus:outline-none focus:border-cyan-400"
+                      />
+                      <div className="flex items-center gap-2 shrink-0">
+                        <button
+                          type="button"
+                          disabled={
+                            !draft.trim() || (!dirty && savedCardKey !== l4)
+                          }
+                          onClick={() => handleSaveCardLabel(l4)}
+                          className="rounded-xl bg-slate-800 border border-slate-600 px-3 py-1.5 text-xs font-medium text-white hover:bg-slate-700 disabled:opacity-50 cursor-pointer"
+                        >
+                          {savedCardKey === l4 ? "Saved ✓" : "Save"}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => removeSpender(l4)}
+                          className="inline-flex items-center gap-1 rounded-xl border border-rose-500/40 px-2.5 py-1.5 text-xs text-rose-300 hover:bg-rose-950/40 cursor-pointer"
+                          title={`Remove card ${l4}`}
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                          Remove
+                        </button>
+                      </div>
+                    </li>
+                  );
+                })}
+            </ul>
+          ) : (
+            <p className="text-xs text-slate-400">
+              No card labels saved yet. Add one below or assign them during your
+              next statement import.
+            </p>
+          )}
+
+          <form
+            onSubmit={handleAddCard}
+            className="flex flex-col sm:flex-row gap-2 pt-1"
+          >
+            <input
+              type="text"
+              inputMode="numeric"
+              maxLength={4}
+              value={newCardLast4}
+              onChange={(e) =>
+                setNewCardLast4(e.target.value.replace(/\D/g, "").slice(0, 4))
+              }
+              placeholder="Last 4 (e.g. 1191)"
+              className="w-full sm:w-40 rounded-xl bg-slate-950 border border-slate-700 px-3 py-2 text-sm text-white font-mono placeholder-slate-500 focus:outline-none focus:border-cyan-400"
+            />
+            <input
+              type="text"
+              value={newCardLabel}
+              onChange={(e) => setNewCardLabel(e.target.value)}
+              placeholder="Spender name (e.g. Beth)"
+              className="flex-1 rounded-xl bg-slate-950 border border-slate-700 px-3 py-2 text-sm text-white placeholder-slate-500 focus:outline-none focus:border-cyan-400"
+            />
+            <button
+              type="submit"
+              disabled={newCardLast4.length !== 4 || !newCardLabel.trim()}
+              className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-cyan-500 px-4 py-2 text-sm font-semibold text-slate-950 hover:bg-cyan-400 disabled:opacity-50 cursor-pointer shrink-0"
+            >
+              <Plus className="h-4 w-4" />
+              Add card
+            </button>
+          </form>
         </section>
 
         {/* Household & Members */}
