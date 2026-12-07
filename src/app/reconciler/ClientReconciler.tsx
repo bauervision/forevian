@@ -2,7 +2,7 @@
 "use client";
 
 import React from "react";
-import { usePathname, useRouter } from "next/navigation";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { AnimatePresence, motion } from "framer-motion";
 
 import ProtectedRoute from "@/components/ProtectedRoute";
@@ -103,6 +103,8 @@ export default function ReconcilerPage() {
   const pathname = usePathname();
   const isDemo = pathname?.startsWith("/demo") ?? false;
   const router = useRouter();
+  const searchParams = useSearchParams();
+  const urlStatementId = searchParams?.get("statement") || "";
 
   // show/hide user column if multi-user setup
   const { singleUser, setupComplete } = useSpenders();
@@ -117,6 +119,8 @@ export default function ReconcilerPage() {
     Record<string, StatementSnapshot>
   >({});
   const [currentId, setCurrentId] = React.useState<string>("");
+  const currentIdRef = React.useRef<string>("");
+  currentIdRef.current = currentId;
   const [openWizard, setOpenWizard] = React.useState(false);
 
   const [wipeOpen, setWipeOpen] = React.useState(false);
@@ -256,18 +260,17 @@ export default function ReconcilerPage() {
     return () => window.removeEventListener(CLOUD_SYNC_EVENT, onCloudSync);
   }, [isDemo, currentId, setInputs, setTransactions]);
 
-  // respond to URL ?statement changes (single source of truth)
+  // respond to external URL ?statement changes (only when URL query param itself changes,
+  // never when local currentId changes right after switching or importing a new statement)
   React.useEffect(() => {
-    const sp = new URLSearchParams(
-      typeof window !== "undefined" ? window.location.search : ""
-    );
-    const qid = sp.get("statement");
-    if (!qid || qid === currentId) return;
+    const qid = urlStatementId;
+    if (!qid || qid === currentIdRef.current) return;
 
     const idx = readIndex();
     if (!idx[qid]) return;
 
     setCurrentId(qid);
+    currentIdRef.current = qid;
     writeCurrentId(qid);
 
     const s = idx[qid];
@@ -292,9 +295,9 @@ export default function ReconcilerPage() {
 
     setTransactions(normalized);
     setStatements(readIndex());
-  }, [currentId, setInputs, setTransactions, isDemo]);
+  }, [urlStatementId, setInputs, setTransactions, isDemo]);
 
-  // switcher handler (also mirrors URL for non-demo)
+  // switcher handler (also mirrors URL synchronously for non-demo)
   function onSwitchStatement(id: string) {
     if (!id) return;
     const idx = readIndex();
@@ -302,6 +305,7 @@ export default function ReconcilerPage() {
     if (!s) return;
 
     setCurrentId(id);
+    currentIdRef.current = id;
     writeCurrentId(id);
 
     setInputs({
@@ -324,14 +328,17 @@ export default function ReconcilerPage() {
     normalized = tagCashBackLine(normalized);
 
     setTransactions(normalized);
-    setStatements(readIndex());
+    setStatements(idx);
 
-    if (!isDemo) {
-      const sp = new URLSearchParams(
-        typeof window !== "undefined" ? window.location.search : ""
-      );
+    if (!isDemo && typeof window !== "undefined") {
+      const sp = new URLSearchParams(window.location.search);
       sp.set("statement", id);
-      router.replace(`${pathname}?${sp.toString()}`);
+      const nextUrl = `${pathname}?${sp.toString()}`;
+      window.history.replaceState(null, "", nextUrl);
+      window.dispatchEvent(
+        new CustomEvent("forevian:statement-change", { detail: { id } })
+      );
+      router.replace(nextUrl);
     }
   }
 

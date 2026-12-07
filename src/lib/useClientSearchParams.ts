@@ -2,7 +2,7 @@
 "use client";
 import * as React from "react";
 import { usePathname } from "next/navigation";
-import { readCurrentId, writeCurrentId } from "@/lib/statements";
+import { readCurrentId } from "@/lib/statements";
 
 /** Read a single query param on the client. Safe for static/SSG. */
 export function useClientSearchParam(name: string): string | null {
@@ -34,7 +34,7 @@ export function useSelectedStatementId(): string | null {
       if (typeof window === "undefined") return null;
       const urlId = new URL(window.location.href).searchParams.get("statement");
       if (!isDemo && urlId) return urlId; // URL wins (non-demo)
-      return localStorage.getItem(LS_CUR); // fallback to LS
+      return readCurrentId() || localStorage.getItem(LS_CUR); // fallback to LS
     },
     [isDemo]
   );
