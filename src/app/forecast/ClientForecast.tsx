@@ -1085,7 +1085,7 @@ export default function ClientForecast() {
                       <input
                         type="number"
                         min="0"
-                        step="100"
+                        step="any"
                         value={monthlySavingsGoal || ""}
                         onChange={(e) =>
                           setMonthlySavingsGoal(
@@ -1105,7 +1105,7 @@ export default function ClientForecast() {
                       <input
                         type="number"
                         min="0"
-                        step="500"
+                        step="any"
                         value={startingReserve || ""}
                         onChange={(e) =>
                           setStartingReserve(

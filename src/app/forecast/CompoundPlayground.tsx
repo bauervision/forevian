@@ -17,12 +17,15 @@ import {
 } from "@/components/charts/chartColors";
 import {
   Calendar,
+  Check,
   CheckCircle2,
+  Pencil,
   Plus,
   RotateCcw,
   Sparkles,
   Target,
   Trash2,
+  X,
   Zap,
 } from "lucide-react";
 
@@ -89,10 +92,21 @@ export default function CompoundPlayground({
   const [goalLabel, setGoalLabel] = React.useState("");
   const [goalAmount, setGoalAmount] = React.useState("");
 
+  // Edit-goal inline state
+  const [editingGoalId, setEditingGoalId] = React.useState<string | null>(null);
+  const [editGoalLabel, setEditGoalLabel] = React.useState("");
+  const [editGoalAmount, setEditGoalAmount] = React.useState("");
+
   // Add-lump-sum form
   const [lumpLabel, setLumpLabel] = React.useState("");
   const [lumpAmount, setLumpAmount] = React.useState("");
   const [lumpMonth, setLumpMonth] = React.useState("1");
+
+  // Edit-lump-sum inline state
+  const [editingLumpId, setEditingLumpId] = React.useState<string | null>(null);
+  const [editLumpLabel, setEditLumpLabel] = React.useState("");
+  const [editLumpAmount, setEditLumpAmount] = React.useState("");
+  const [editLumpMonth, setEditLumpMonth] = React.useState("1");
 
   // Schedule table view
   const [scheduleView, setScheduleView] = React.useState<
@@ -107,10 +121,7 @@ export default function CompoundPlayground({
         setState((prev) => ({
           ...prev,
           ...parsed,
-          goals:
-            Array.isArray(parsed.goals) && parsed.goals.length > 0
-              ? parsed.goals
-              : prev.goals,
+          goals: Array.isArray(parsed.goals) ? parsed.goals : prev.goals,
           lumpSums: Array.isArray(parsed.lumpSums) ? parsed.lumpSums : [],
           linkedSourceIds: Array.isArray(parsed.linkedSourceIds)
             ? parsed.linkedSourceIds
@@ -229,7 +240,58 @@ export default function CompoundPlayground({
     setGoalAmount("");
   }
 
+  function startEditGoal(goal: SavingsGoal) {
+    setEditingGoalId(goal.id);
+    setEditGoalLabel(goal.label);
+    setEditGoalAmount(String(goal.targetAmount));
+  }
+
+  function saveEditGoal(e: React.FormEvent) {
+    e.preventDefault();
+    if (!editingGoalId) return;
+    const target = Number(editGoalAmount.replace(/[^0-9.]/g, ""));
+    if (!Number.isFinite(target) || target <= 0) return;
+    const label =
+      editGoalLabel.trim() || `Goal (${formatMoneyCompact(target)})`;
+    setState((prev) => ({
+      ...prev,
+      goals: prev.goals
+        .map((g) =>
+          g.id === editingGoalId ? { ...g, label, targetAmount: target } : g
+        )
+        .sort((a, b) => a.targetAmount - b.targetAmount),
+    }));
+    setEditingGoalId(null);
+  }
+
+  function startEditLump(ls: LumpSumDeposit) {
+    setEditingLumpId(ls.id);
+    setEditLumpLabel(ls.label);
+    setEditLumpAmount(String(ls.amount));
+    setEditLumpMonth(String(ls.monthOffset));
+  }
+
+  function saveEditLump(e: React.FormEvent) {
+    e.preventDefault();
+    if (!editingLumpId) return;
+    const amt = Number(editLumpAmount.replace(/[^0-9.]/g, ""));
+    const mo = Math.max(1, Math.round(Number(editLumpMonth) || 1));
+    if (!Number.isFinite(amt) || amt <= 0) return;
+    const label = editLumpLabel.trim() || `One-time Deposit (Mo ${mo})`;
+    setState((prev) => ({
+      ...prev,
+      lumpSums: prev.lumpSums.map((x) =>
+        x.id === editingLumpId
+          ? { ...x, label, amount: amt, monthOffset: mo }
+          : x
+      ),
+    }));
+    setEditingLumpId(null);
+  }
+
   function resetPlayground() {
+    setEditingGoalId(null);
+    setEditingLumpId(null);
     setState(DEFAULT_STATE);
   }
 
@@ -349,109 +411,203 @@ export default function CompoundPlayground({
               Goal Milestones &amp; Time-to-Target
             </h2>
             <p className="text-xs text-slate-400 mt-0.5">
-              See the exact month and year you hit each investment property or
-              savings milestone
+              Add, edit, or delete milestones — colors match the vertical &amp;
+              horizontal goal crosshairs above
             </p>
           </div>
+          {state.goals.length === 0 && (
+            <button
+              type="button"
+              onClick={() =>
+                setState((prev) => ({ ...prev, goals: DEFAULT_GOALS }))
+              }
+              className="rounded-xl border border-slate-700 bg-slate-950/60 px-3 py-1 text-xs text-slate-300 hover:bg-slate-800 cursor-pointer"
+            >
+              Restore default goals
+            </button>
+          )}
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-          {[...projection.goalResults]
-            .sort((a, b) => a.goal.targetAmount - b.goal.targetAmount)
-            .map((gr, idx) => {
-              const goalColor = colorForGoalIndex(idx);
-              return (
-                <div
-                  key={gr.goal.id}
-                  style={{ borderLeftColor: goalColor }}
-                  className="rounded-2xl border border-l-4 border-slate-700 bg-slate-950/70 p-4 flex flex-col justify-between gap-3"
-                >
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="min-w-0">
-                      <div className="flex items-center gap-1.5 text-sm font-semibold text-white truncate">
-                        <span
-                          className="h-2.5 w-2.5 rounded-full shrink-0"
-                          style={{ backgroundColor: goalColor }}
-                        />
-                        <span className="truncate">{gr.goal.label}</span>
-                      </div>
-                      <div
-                        className="text-lg font-bold tabular-nums mt-0.5"
-                        style={{ color: goalColor }}
-                      >
-                        {formatMoney(gr.goal.targetAmount)}
-                      </div>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setState((prev) => ({
-                          ...prev,
-                          goals: prev.goals.filter((g) => g.id !== gr.goal.id),
-                        }))
-                      }
-                      aria-label={`Delete goal ${gr.goal.label}`}
-                      className="text-slate-500 hover:text-rose-300 cursor-pointer p-1"
-                    >
-                      <Trash2 className="h-3.5 w-3.5" />
-                    </button>
-                  </div>
-
-                  {/* Progress bar from starting balance */}
-                  <div>
-                    <div className="flex items-center justify-between text-[11px] text-slate-400 mb-1 tabular-nums">
-                      <span>Current progress</span>
-                      <span>{gr.progressPct}%</span>
-                    </div>
-                    <div className="h-2 rounded-full bg-slate-800 overflow-hidden">
-                      <div
-                        className="h-full rounded-full"
-                        style={{
-                          width: `${gr.progressPct}%`,
-                          backgroundColor: goalColor,
+        {projection.goalResults.length === 0 ? (
+          <div className="rounded-xl border border-slate-800 bg-slate-950/40 p-4 text-center text-xs text-slate-400">
+            No goals yet. Add your first target milestone below!
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+            {[...projection.goalResults]
+              .sort((a, b) => a.goal.targetAmount - b.goal.targetAmount)
+              .map((gr, idx) => {
+                const goalColor = colorForGoalIndex(idx);
+                const isEditing = editingGoalId === gr.goal.id;
+                return (
+                  <div
+                    key={gr.goal.id}
+                    style={{ borderLeftColor: goalColor }}
+                    className="rounded-2xl border border-l-4 border-slate-700 bg-slate-950/70 p-4 flex flex-col justify-between gap-3"
+                  >
+                    {isEditing ? (
+                      <form
+                        onSubmit={saveEditGoal}
+                        onKeyDown={(e) => {
+                          if (e.key === "Escape") setEditingGoalId(null);
                         }}
-                      />
-                    </div>
-                  </div>
-
-                  {/* ETA readout */}
-                  <div className="pt-2 border-t border-slate-800 flex flex-wrap items-center justify-between gap-1 text-xs">
-                    {gr.alreadyMet ? (
-                      <span className="inline-flex items-center gap-1.5 text-emerald-300 font-semibold">
-                        <CheckCircle2 className="h-4 w-4" />
-                        Already funded!
-                      </span>
-                    ) : gr.reachedMonthIndex !== null ? (
-                      <>
-                        <span
-                          className="inline-flex items-center gap-1.5 font-semibold"
-                          style={{ color: goalColor }}
-                        >
-                          <Calendar className="h-3.5 w-3.5" />
-                          {gr.reachedDateLabel}
-                        </span>
-                        <span className="text-slate-300 tabular-nums">
-                          {formatDurationMonths(gr.reachedMonthIndex)}
-                        </span>
-                      </>
+                        className="space-y-2.5"
+                      >
+                        <div className="text-[11px] font-semibold uppercase tracking-wider text-cyan-300">
+                          Edit Milestone
+                        </div>
+                        <input
+                          type="text"
+                          autoFocus
+                          value={editGoalLabel}
+                          onChange={(e) => setEditGoalLabel(e.target.value)}
+                          placeholder="Goal name"
+                          className="w-full rounded-xl border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs text-white focus:border-cyan-500 focus:outline-none"
+                        />
+                        <input
+                          type="number"
+                          min="0"
+                          step="any"
+                          value={editGoalAmount}
+                          onChange={(e) => setEditGoalAmount(e.target.value)}
+                          placeholder="$ Target amount"
+                          className="w-full rounded-xl border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-xs text-white tabular-nums focus:border-cyan-500 focus:outline-none"
+                        />
+                        <div className="flex items-center justify-end gap-1.5 pt-1">
+                          <button
+                            type="button"
+                            onClick={() => setEditingGoalId(null)}
+                            className="inline-flex items-center gap-1 rounded-xl border border-slate-700 px-2.5 py-1 text-xs text-slate-300 hover:bg-slate-800 cursor-pointer"
+                          >
+                            <X className="h-3 w-3" />
+                            Cancel
+                          </button>
+                          <button
+                            type="submit"
+                            className="inline-flex items-center gap-1 rounded-xl bg-cyan-500 px-3 py-1 text-xs font-semibold text-slate-950 hover:bg-cyan-400 cursor-pointer"
+                          >
+                            <Check className="h-3 w-3" />
+                            Save
+                          </button>
+                        </div>
+                      </form>
                     ) : (
-                      <span className="text-slate-400">
-                        &gt; 30 years at current inputs
-                      </span>
+                      <>
+                        <div className="flex items-start justify-between gap-2">
+                          <button
+                            type="button"
+                            onClick={() => startEditGoal(gr.goal)}
+                            title="Click to edit goal"
+                            className="min-w-0 text-left group cursor-pointer"
+                          >
+                            <div className="flex items-center gap-1.5 text-sm font-semibold text-white group-hover:text-cyan-200 transition-colors">
+                              <span
+                                className="h-2.5 w-2.5 rounded-full shrink-0"
+                                style={{ backgroundColor: goalColor }}
+                              />
+                              <span className="truncate">{gr.goal.label}</span>
+                            </div>
+                            <div
+                              className="text-lg font-bold tabular-nums mt-0.5"
+                              style={{ color: goalColor }}
+                            >
+                              {formatMoney(gr.goal.targetAmount)}
+                            </div>
+                          </button>
+
+                          <div className="flex items-center gap-0.5 shrink-0">
+                            <button
+                              type="button"
+                              onClick={() => startEditGoal(gr.goal)}
+                              aria-label={`Edit goal ${gr.goal.label}`}
+                              title="Edit goal"
+                              className="text-slate-500 hover:text-cyan-300 cursor-pointer p-1 rounded-lg hover:bg-slate-800/80"
+                            >
+                              <Pencil className="h-3.5 w-3.5" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                if (editingGoalId === gr.goal.id) {
+                                  setEditingGoalId(null);
+                                }
+                                setState((prev) => ({
+                                  ...prev,
+                                  goals: prev.goals.filter(
+                                    (g) => g.id !== gr.goal.id
+                                  ),
+                                }));
+                              }}
+                              aria-label={`Delete goal ${gr.goal.label}`}
+                              title="Delete goal"
+                              className="text-slate-500 hover:text-rose-300 cursor-pointer p-1 rounded-lg hover:bg-slate-800/80"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                            </button>
+                          </div>
+                        </div>
+
+                        {/* Progress bar from starting balance */}
+                        <div>
+                          <div className="flex items-center justify-between text-[11px] text-slate-400 mb-1 tabular-nums">
+                            <span>Current progress</span>
+                            <span>{gr.progressPct}%</span>
+                          </div>
+                          <div className="h-2 rounded-full bg-slate-800 overflow-hidden">
+                            <div
+                              className="h-full rounded-full"
+                              style={{
+                                width: `${gr.progressPct}%`,
+                                backgroundColor: goalColor,
+                              }}
+                            />
+                          </div>
+                        </div>
+
+                        {/* ETA readout */}
+                        <div className="pt-2 border-t border-slate-800 flex flex-wrap items-center justify-between gap-1 text-xs">
+                          {gr.alreadyMet ? (
+                            <span className="inline-flex items-center gap-1.5 text-emerald-300 font-semibold">
+                              <CheckCircle2 className="h-4 w-4" />
+                              Already funded!
+                            </span>
+                          ) : gr.reachedMonthIndex !== null ? (
+                            <>
+                              <span
+                                className="inline-flex items-center gap-1.5 font-semibold"
+                                style={{ color: goalColor }}
+                              >
+                                <Calendar className="h-3.5 w-3.5" />
+                                {gr.reachedDateLabel}
+                              </span>
+                              <span className="text-slate-300 tabular-nums">
+                                {formatDurationMonths(gr.reachedMonthIndex)}
+                              </span>
+                            </>
+                          ) : (
+                            <span className="text-slate-400">
+                              &gt; 30 years at current inputs
+                            </span>
+                          )}
+                        </div>
+
+                        {gr.monthsSavedByLumpSums > 0 && (
+                          <div className="inline-flex items-center gap-1 rounded-xl border border-emerald-500/40 bg-emerald-500/10 px-2.5 py-1 text-[11px] font-medium text-emerald-300">
+                            <Zap className="h-3 w-3 shrink-0" />
+                            Lump sums get you there {
+                              gr.monthsSavedByLumpSums
+                            }{" "}
+                            month{gr.monthsSavedByLumpSums === 1 ? "" : "s"}{" "}
+                            faster!
+                          </div>
+                        )}
+                      </>
                     )}
                   </div>
-
-                  {gr.monthsSavedByLumpSums > 0 && (
-                    <div className="inline-flex items-center gap-1 rounded-xl border border-emerald-500/40 bg-emerald-500/10 px-2.5 py-1 text-[11px] font-medium text-emerald-300">
-                      <Zap className="h-3 w-3 shrink-0" />
-                      Lump sums get you there {gr.monthsSavedByLumpSums} month
-                      {gr.monthsSavedByLumpSums === 1 ? "" : "s"} faster!
-                    </div>
-                  )}
-                </div>
-              );
-            })}
-        </div>
+                );
+              })}
+          </div>
+        )}
 
         {/* Add Custom Goal Form */}
         <form
@@ -468,7 +624,7 @@ export default function CompoundPlayground({
           <input
             type="number"
             min="0"
-            step="1000"
+            step="any"
             value={goalAmount}
             onChange={(e) => setGoalAmount(e.target.value)}
             placeholder="$ Target (e.g. 250000)"
@@ -501,7 +657,7 @@ export default function CompoundPlayground({
               <input
                 type="number"
                 min="0"
-                step="1000"
+                step="any"
                 value={state.startingBalance}
                 onChange={(e) =>
                   setState((prev) => ({
@@ -610,7 +766,7 @@ export default function CompoundPlayground({
                 <input
                   type="number"
                   min="0"
-                  step="100"
+                  step="any"
                   value={state.manualMonthly}
                   onChange={(e) =>
                     setState((prev) => ({
@@ -666,7 +822,7 @@ export default function CompoundPlayground({
                   type="number"
                   min="0"
                   max="25"
-                  step="0.1"
+                  step="any"
                   value={state.annualRatePct}
                   onChange={(e) =>
                     setState((prev) => ({
@@ -770,61 +926,124 @@ export default function CompoundPlayground({
             </div>
 
             {state.lumpSums.length > 0 && (
-              <div className="space-y-1.5 max-h-[150px] overflow-y-auto pr-1">
-                {state.lumpSums.map((ls) => (
-                  <div
-                    key={ls.id}
-                    className={`flex items-center justify-between gap-2 rounded-xl border px-3 py-1.5 text-xs ${
-                      ls.enabled
-                        ? "border-amber-500/40 bg-amber-950/20"
-                        : "border-slate-800 bg-slate-900/40 opacity-55"
-                    }`}
-                  >
-                    <label className="flex items-center gap-2 min-w-0 cursor-pointer">
+              <div className="space-y-1.5 max-h-[180px] overflow-y-auto pr-1">
+                {state.lumpSums.map((ls) =>
+                  editingLumpId === ls.id ? (
+                    <form
+                      key={ls.id}
+                      onSubmit={saveEditLump}
+                      onKeyDown={(e) => {
+                        if (e.key === "Escape") setEditingLumpId(null);
+                      }}
+                      className="grid grid-cols-12 gap-1.5 rounded-xl border border-cyan-500/50 bg-slate-900/90 p-2 text-xs"
+                    >
                       <input
-                        type="checkbox"
-                        checked={ls.enabled}
-                        onChange={(e) =>
-                          setState((prev) => ({
-                            ...prev,
-                            lumpSums: prev.lumpSums.map((x) =>
-                              x.id === ls.id
-                                ? { ...x, enabled: e.target.checked }
-                                : x
-                            ),
-                          }))
-                        }
-                        className="rounded accent-amber-500"
+                        type="text"
+                        autoFocus
+                        value={editLumpLabel}
+                        onChange={(e) => setEditLumpLabel(e.target.value)}
+                        className="col-span-5 rounded-lg border border-slate-700 bg-slate-950 px-2 py-1 text-xs text-white focus:border-cyan-500 focus:outline-none"
                       />
-                      <span className="font-medium text-white truncate">
-                        {ls.label}
-                      </span>
-                      <span className="text-[11px] text-slate-400">
-                        (Mo {ls.monthOffset})
-                      </span>
-                    </label>
-                    <div className="flex items-center gap-2 shrink-0">
-                      <span className="tabular-nums font-semibold text-amber-300">
-                        +{formatMoney(ls.amount)}
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setState((prev) => ({
-                            ...prev,
-                            lumpSums: prev.lumpSums.filter(
-                              (x) => x.id !== ls.id
-                            ),
-                          }))
-                        }
-                        aria-label={`Remove ${ls.label}`}
-                        className="text-slate-400 hover:text-rose-300 cursor-pointer"
-                      >
-                        <Trash2 className="h-3.5 w-3.5" />
-                      </button>
+                      <input
+                        type="number"
+                        min="0"
+                        step="any"
+                        value={editLumpAmount}
+                        onChange={(e) => setEditLumpAmount(e.target.value)}
+                        className="col-span-3 rounded-lg border border-slate-700 bg-slate-950 px-2 py-1 text-xs text-white tabular-nums focus:border-cyan-500 focus:outline-none"
+                      />
+                      <input
+                        type="number"
+                        min="1"
+                        max={state.horizonYears * 12}
+                        value={editLumpMonth}
+                        onChange={(e) => setEditLumpMonth(e.target.value)}
+                        title="Month #"
+                        className="col-span-2 rounded-lg border border-slate-700 bg-slate-950 px-1.5 py-1 text-xs text-white text-center focus:border-cyan-500 focus:outline-none"
+                      />
+                      <div className="col-span-2 flex items-center justify-end gap-1">
+                        <button
+                          type="submit"
+                          aria-label="Save deposit"
+                          className="rounded-lg bg-cyan-500 p-1 text-slate-950 hover:bg-cyan-400 cursor-pointer"
+                        >
+                          <Check className="h-3.5 w-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setEditingLumpId(null)}
+                          aria-label="Cancel edit"
+                          className="rounded-lg border border-slate-700 p-1 text-slate-300 hover:bg-slate-800 cursor-pointer"
+                        >
+                          <X className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                    </form>
+                  ) : (
+                    <div
+                      key={ls.id}
+                      className={`flex items-center justify-between gap-2 rounded-xl border px-3 py-1.5 text-xs ${
+                        ls.enabled
+                          ? "border-amber-500/40 bg-amber-950/20"
+                          : "border-slate-800 bg-slate-900/40 opacity-55"
+                      }`}
+                    >
+                      <label className="flex items-center gap-2 min-w-0 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={ls.enabled}
+                          onChange={(e) =>
+                            setState((prev) => ({
+                              ...prev,
+                              lumpSums: prev.lumpSums.map((x) =>
+                                x.id === ls.id
+                                  ? { ...x, enabled: e.target.checked }
+                                  : x
+                              ),
+                            }))
+                          }
+                          className="rounded accent-amber-500"
+                        />
+                        <span className="font-medium text-white truncate">
+                          {ls.label}
+                        </span>
+                        <span className="text-[11px] text-slate-400">
+                          (Mo {ls.monthOffset})
+                        </span>
+                      </label>
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <span className="tabular-nums font-semibold text-amber-300">
+                          +{formatMoney(ls.amount)}
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => startEditLump(ls)}
+                          aria-label={`Edit ${ls.label}`}
+                          title="Edit deposit"
+                          className="text-slate-400 hover:text-cyan-300 cursor-pointer p-0.5"
+                        >
+                          <Pencil className="h-3.5 w-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setState((prev) => ({
+                              ...prev,
+                              lumpSums: prev.lumpSums.filter(
+                                (x) => x.id !== ls.id
+                              ),
+                            }))
+                          }
+                          aria-label={`Remove ${ls.label}`}
+                          title="Delete deposit"
+                          className="text-slate-400 hover:text-rose-300 cursor-pointer p-0.5"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
                     </div>
-                  </div>
-                ))}
+                  )
+                )}
               </div>
             )}
 
@@ -839,7 +1058,7 @@ export default function CompoundPlayground({
               <input
                 type="number"
                 min="0"
-                step="500"
+                step="any"
                 value={lumpAmount}
                 onChange={(e) => setLumpAmount(e.target.value)}
                 placeholder="$ Amount"
