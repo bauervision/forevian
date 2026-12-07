@@ -6,7 +6,9 @@ import type { TxRow } from "@/lib/types";
 export function catOf(
   t: Partial<TxRow> & { category?: string; categoryOverride?: string }
 ) {
-  return (t.categoryOverride ?? t.category ?? "Uncategorized").trim();
+  const ov = (t.categoryOverride ?? "").trim();
+  if (ov && ov.toLowerCase() !== "uncategorized") return ov;
+  return (t.category ?? "Uncategorized").trim() || "Uncategorized";
 }
 
 /** Alias if you prefer the name elsewhere. */

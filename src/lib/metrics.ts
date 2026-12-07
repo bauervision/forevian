@@ -68,9 +68,6 @@ export function computeTotals(rows: MinimalTx[], opening = 0): Totals {
 
     if (CASH_BACK_CAT.test(cat)) cashBack += Math.abs(r.amount);
 
-    // category rollup
-    byCategory[cat] = (byCategory[cat] ?? 0) + r.amount;
-
     const nonBudget =
       TRANSFER_LIKE.test(cat) ||
       TRANSFER_LIKE.test(desc) ||
@@ -88,8 +85,8 @@ export function computeTotals(rows: MinimalTx[], opening = 0): Totals {
 
   return {
     income: +income.toFixed(2),
-    expense: +(-expense).toFixed(2),
-    net: +(income + expense).toFixed(2),
+    expense: +expense.toFixed(2),
+    net: +(income - expense).toFixed(2),
     byCategory,
     byMonth,
     bySpender,

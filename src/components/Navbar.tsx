@@ -65,8 +65,16 @@ export default function Navbar() {
     [user]
   );
 
-  const isActive = (href: string) =>
-    href === "/" ? pathname === "/" : pathname?.startsWith(href);
+  const isActive = (href: string) => {
+    if (href === "/") return pathname === "/";
+    if (href === "/dashboard") {
+      return (
+        pathname === "/dashboard" ||
+        (pathname?.startsWith("/dashboard/spender") ?? false)
+      );
+    }
+    return pathname?.startsWith(href) ?? false;
+  };
 
   return (
     <>

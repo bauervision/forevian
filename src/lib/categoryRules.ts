@@ -72,6 +72,7 @@ const STOP = new Set([
   "authorized",
   "recurring",
   "payment",
+  "intl",
   "card",
   "www",
   "com",
@@ -263,6 +264,8 @@ function isWeakTokenKey(body: string): boolean {
 function normalizeTokens(s: string): string[] {
   const cleaned = stripAuthAndCard(s)
     .toLowerCase()
+    // preserve well-known numeric merchant names before stripping digits
+    .replace(/\b7\s*[-\s]?\s*(?:11|eleven)\b/g, " seven eleven ")
     // strip common aggregator prefixes like "SQ *", "TST*", "SP *", "PAYPAL *"
     .replace(/\b(?:sq|tst|sp|pypl|paypal)\s*\*/g, " ")
     .replace(/#\s*\d+/g, " ") // drop store numbers like "#4656"
@@ -347,7 +350,7 @@ export function deriveRuleKeysForEdit(
   } else if (toks[0] && !isWeakTokenKey(toks[0])) {
     out.push(`tok:${toks[0]}`);
   } else if (!isPaymentIntermediary(raw)) {
-    // 4) Fallback for short-token merchants (e.g. "CVS #0412", "KFC #123", "UPS", "HP *Instant Ink"):
+    // 4) Fallback for short-token merchants (e.g. "CVS #0412", "KFC #123", "UPS"):
     //    derive a clean user phrase rule (str:) stripped of auth/card/dates/phone/store#/state.
     const cleanMerchant = stripAuthAndCard(raw)
       .replace(/^\s*\d{1,2}\/\d{1,2}\s+/, "")
@@ -373,6 +376,23 @@ export function deriveRuleKeysForEdit(
       !PAYMENT_INTERMEDIARY_TOKENS.has(cleanMerchant)
     ) {
       out.push(`str:${cleanMerchant}`);
+    }
+  }
+
+  // 3b) For "<Brand> *<VariableEvent/School>" ticketing/merchant descriptors
+  //     (e.g. "Gofan Tix-* Hickor", "Gofan *Grassfield"), also emit the strong
+  //     leading brand unigram ("tok:gofan") so different schools/events match too.
+  if (!isPaymentIntermediary(raw)) {
+    const strippedForStar = stripAuthAndCard(raw)
+      .toLowerCase()
+      .replace(/\b(?:sq|tst|sp|pypl|paypal)\s*\*/g, " ");
+    const starIdx = strippedForStar.indexOf("*");
+    if (starIdx > 0) {
+      const beforeStar = strippedForStar.slice(0, starIdx);
+      const brandToks = normalizeTokens(beforeStar);
+      if (brandToks[0] && !isWeakTokenKey(brandToks[0])) {
+        out.push(`tok:${brandToks[0]}`);
+      }
     }
   }
 
@@ -664,7 +684,19 @@ export function applyCategoryRulesTo<T extends TxLike>(
       if (auto) cat = auto;
     }
 
-    return cat ? ({ ...r, category: cat } as T) : r;
+    if (cat) {
+      const hasStaleUncatOverride =
+        typeof r.categoryOverride === "string" &&
+        (!r.categoryOverride.trim() ||
+          r.categoryOverride.trim().toLowerCase() === "uncategorized");
+      if (hasStaleUncatOverride) {
+        const next = { ...r, category: cat } as T;
+        delete (next as { categoryOverride?: string }).categoryOverride;
+        return next;
+      }
+      return { ...r, category: cat } as T;
+    }
+    return r;
   });
 }
 
@@ -711,4 +743,85 @@ export function upsertCategoryRules(
     }
   }
   writeCatRules(rules);
+}
+
+/**
+ * Self-healing backfill: scan already-categorized rows across saved statements
+ * (oldest -> newest) and synthesize any missing user rule keys (e.g. rules that
+ * were previously pruned due to the legacy slash-category canonicalizer bug).
+ * Never overwrites an existing user-defined rule and skips payment intermediaries
+ * and Cash Back split rows.
+ */
+export function backfillCategoryRulesFromStatements(
+  statements: Array<{
+    stmtYear?: number;
+    stmtMonth?: number;
+    cachedTx?: TxLike[];
+  }>,
+  aliasFn?: (desc: string) => string | null
+): number {
+  if (!Array.isArray(statements) || !statements.length) return 0;
+
+  const rules = readCatRules();
+  const existingUserKeys = new Set(
+    rules.filter((r) => r.source !== "seed").map((r) => r.key)
+  );
+
+  // Process oldest -> newest so more recent categorizations win when filling gaps
+  const ordered = [...statements].sort(
+    (a, b) =>
+      (a.stmtYear ?? 0) - (b.stmtYear ?? 0) ||
+      (a.stmtMonth ?? 0) - (b.stmtMonth ?? 0)
+  );
+
+  const pending = new Map<string, CategoryRule>();
+
+  for (const s of ordered) {
+    const txs = Array.isArray(s?.cachedTx) ? s.cachedTx : [];
+    for (const tx of txs) {
+      if ((tx.amount ?? 0) >= 0) continue;
+      const ov = (tx.categoryOverride ?? "").trim();
+      if (!ov || ov.toLowerCase() === "uncategorized") continue;
+      const desc = (tx.description || "").trim();
+      if (!desc) continue;
+      if (isPaymentIntermediary(desc)) continue;
+      if (/\bcash\s*back\b/i.test(desc)) continue;
+
+      const safeCat = normalizeCategoryTarget(ov);
+      if (!safeCat || safeCat.toLowerCase() === "uncategorized") continue;
+
+      const aliasLabel = aliasFn ? aliasFn(stripAuthAndCard(desc)) : null;
+      const keys = deriveRuleKeysForEdit(desc, aliasLabel, []);
+      for (const key of keys) {
+        if (existingUserKeys.has(key)) continue;
+        if (
+          key.startsWith("tok:") &&
+          isWeakTokenKey(key.slice(4).toLowerCase())
+        )
+          continue;
+        pending.set(key, {
+          key,
+          category: safeCat,
+          source: key.startsWith("alias:") ? "alias" : "token",
+        });
+      }
+    }
+  }
+
+  if (!pending.size) return 0;
+
+  const next = [...rules];
+  for (const [key, rule] of pending.entries()) {
+    const idx = next.findIndex((r) => r.key === key);
+    if (idx >= 0) {
+      if (next[idx].source === "seed") {
+        next[idx] = rule;
+      }
+    } else {
+      next.push(rule);
+    }
+  }
+
+  writeCatRules(next);
+  return pending.size;
 }

@@ -21,10 +21,13 @@ export function recomputeOneWithRules(
     txs = res.txs;
   }
   const withOverrides = txs.map((r) => {
-    if (r.categoryOverride && r.categoryOverride.trim()) return r;
+    const existingOv = (r.categoryOverride ?? "").trim();
+    if (existingOv && existingOv.toLowerCase() !== "uncategorized") return r;
     const k = keyForTx(r.date || "", r.description || "", r.amount ?? 0);
-    const ov = overrides[k];
-    return ov ? { ...r, categoryOverride: ov } : r;
+    const ov = (overrides[k] ?? "").trim();
+    return ov && ov.toLowerCase() !== "uncategorized"
+      ? { ...r, categoryOverride: ov }
+      : r;
   });
   const withRules = applyCategoryRulesTo(rules, withOverrides, applyAlias);
   const normalized = withCanonicalCategories(withRules, { isDemo }); // *** CANON ***

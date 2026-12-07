@@ -4,11 +4,13 @@
 import React from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { AnimatePresence, motion } from "framer-motion";
+import { CheckCircle2, Filter, X } from "lucide-react";
 
 import ProtectedRoute from "@/components/ProtectedRoute";
 import StatementSwitcher from "@/components/StatementSwitcher";
 import ImportStatementWizard from "@/components/ImportPagesDialog";
 import CategorySelect from "@/components/CategorySelect";
+import CategoryRulesManager from "@/components/CategoryRulesManager";
 import WipeStatementDialog from "@/components/reconciler/WipeStatementDialog";
 
 import { useReconcilerSelectors } from "@/app/providers/ReconcilerProvider";
@@ -32,6 +34,7 @@ import {
   upsertCategoryRules,
   deriveRuleKeysForEdit,
   isPaymentIntermediary,
+  backfillCategoryRulesFromStatements,
 } from "@/lib/categoryRules";
 import { applyAlias } from "@/lib/aliases";
 import { stripAuthAndCard, userFromLast4, prettyDesc } from "@/lib/txEnrich";
@@ -80,10 +83,13 @@ function applySavedOverrides<
   const overrides = readOverrides();
   if (!Object.keys(overrides).length) return rows;
   return rows.map((r) => {
-    if (r.categoryOverride && r.categoryOverride.trim()) return r;
+    const existingOv = (r.categoryOverride ?? "").trim();
+    if (existingOv && existingOv.toLowerCase() !== "uncategorized") return r;
     const k = keyForTx(r.date || "", r.description || "", r.amount ?? 0);
-    const ov = overrides[k];
-    return ov ? { ...r, categoryOverride: ov } : r;
+    const ov = (overrides[k] ?? "").trim();
+    return ov && ov.toLowerCase() !== "uncategorized"
+      ? { ...r, categoryOverride: ov }
+      : r;
   });
 }
 
@@ -122,6 +128,7 @@ export default function ReconcilerPage() {
   const currentIdRef = React.useRef<string>("");
   currentIdRef.current = currentId;
   const [openWizard, setOpenWizard] = React.useState(false);
+  const [openRulesMgr, setOpenRulesMgr] = React.useState(false);
 
   const [wipeOpen, setWipeOpen] = React.useState(false);
   const [justCleared, setJustCleared] = React.useState(false); // banner for re-import
@@ -129,6 +136,11 @@ export default function ReconcilerPage() {
   // Toast + row highlight (restored)
   const [liveMsg, setLiveMsg] = React.useState<string>("");
   const [flashIds, setFlashIds] = React.useState<Set<string>>(new Set());
+
+  // Category filter for withdrawals view
+  const ALL_CATS_SLUG = "__ALL__";
+  const [categoryFilter, setCategoryFilter] =
+    React.useState<string>(ALL_CATS_SLUG);
 
   // bootstrap once
   const booted = React.useRef(false);
@@ -176,6 +188,9 @@ export default function ReconcilerPage() {
     writeCurrentId(selected);
 
     // hydrate provider from snapshot
+    if (!isDemo) {
+      backfillCategoryRulesFromStatements(Object.values(idx), applyAlias);
+    }
     const s = idx[selected];
     if (s) {
       setInputs({
@@ -222,6 +237,7 @@ export default function ReconcilerPage() {
     const onCloudSync = () => {
       const idx = readIndex();
       setStatements(idx);
+      backfillCategoryRulesFromStatements(Object.values(idx), applyAlias);
       const list = Object.values(idx).sort(
         (a, b) => b.stmtYear - a.stmtYear || b.stmtMonth - a.stmtMonth
       );
@@ -359,9 +375,54 @@ export default function ReconcilerPage() {
     [transactions]
   );
 
+  const slugForTx = React.useCallback(
+    (t: { category?: string; categoryOverride?: string }) => {
+      const label = catOf(t);
+      const picked = findByNameCI(label) || findBySlug(label);
+      return picked?.slug ?? label.toLowerCase().replace(/\s+/g, "-");
+    },
+    [findByNameCI, findBySlug]
+  );
+
+  const categoryCounts = React.useMemo(() => {
+    const counts: Record<string, number> = {};
+    for (const t of withdrawals) {
+      const s = slugForTx(t);
+      counts[s] = (counts[s] ?? 0) + 1;
+    }
+    return counts;
+  }, [withdrawals, slugForTx]);
+
+  const presentCategorySlugs = React.useMemo(
+    () => new Set(Object.keys(categoryCounts)),
+    [categoryCounts]
+  );
+
+  const uncategorizedCount = categoryCounts["uncategorized"] ?? 0;
+  const isFiltered = categoryFilter !== ALL_CATS_SLUG;
+
+  const activeFilterLabel = React.useMemo(() => {
+    if (!isFiltered) return "All Categories";
+    const found = findBySlug(categoryFilter) || findByNameCI(categoryFilter);
+    return found?.name ?? categoryFilter;
+  }, [isFiltered, categoryFilter, findBySlug, findByNameCI]);
+
+  const filteredWithdrawals = React.useMemo(() => {
+    if (!isFiltered) return withdrawals;
+    return withdrawals.filter((t) => slugForTx(t) === categoryFilter);
+  }, [withdrawals, isFiltered, categoryFilter, slugForTx]);
+
+  const filteredTotal = React.useMemo(
+    () =>
+      +filteredWithdrawals
+        .reduce((sum, t) => sum + Math.abs(t.amount ?? 0), 0)
+        .toFixed(2),
+    [filteredWithdrawals]
+  );
+
   const groups = React.useMemo(() => {
     const m = new Map<string, { rows: typeof withdrawals; total: number }>();
-    for (const t of withdrawals) {
+    for (const t of filteredWithdrawals) {
       const k = t.date || "";
       const g = m.get(k) ?? { rows: [], total: 0 };
       g.rows.push(t as any);
@@ -369,7 +430,7 @@ export default function ReconcilerPage() {
       m.set(k, g);
     }
     return Array.from(m.entries()).sort(([a], [b]) => a.localeCompare(b));
-  }, [withdrawals]);
+  }, [filteredWithdrawals]);
 
   const hasData = (s: any) =>
     (Array.isArray(s?.cachedTx) && s.cachedTx.length > 0) ||
@@ -525,8 +586,17 @@ export default function ReconcilerPage() {
 
             <button
               type="button"
+              onClick={() => setOpenRulesMgr(true)}
+              className="h-9 px-3 rounded-2xl border text-sm bg-slate-900 border-slate-700 hover:bg-slate-800 cursor-pointer"
+              title="Inspect or manage learned category rules"
+            >
+              Rules
+            </button>
+
+            <button
+              type="button"
               onClick={() => setWipeOpen(true)}
-              className="h-9 px-3 rounded-2xl border text-sm bg-slate-900 border-slate-700 hover:bg-slate-800"
+              className="h-9 px-3 rounded-2xl border text-sm bg-slate-900 border-slate-700 hover:bg-slate-800 cursor-pointer"
               title="Wipe or re-import this statement"
             >
               Reset…
@@ -558,11 +628,105 @@ export default function ReconcilerPage() {
           </div>
         )}
 
+        {/* Category filter toolbar */}
+        {withdrawals.length > 0 && (
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-800 bg-slate-900/70 px-3.5 py-2.5">
+            <div className="flex flex-wrap items-center gap-2.5">
+              <span className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-400">
+                <Filter className="h-3.5 w-3.5 text-cyan-400" />
+                Category
+              </span>
+
+              <CategorySelect
+                value={categoryFilter}
+                onChange={(slug) => setCategoryFilter(slug)}
+                allOption={{
+                  slug: ALL_CATS_SLUG,
+                  label: "All Categories",
+                  count: withdrawals.length,
+                }}
+                counts={categoryCounts}
+                onlySlugs={presentCategorySlugs}
+                hideAdd
+                searchPlaceholder="Filter categories…"
+                className="min-w-[180px]"
+              />
+
+              {uncategorizedCount > 0 ? (
+                <button
+                  type="button"
+                  onClick={() =>
+                    setCategoryFilter((prev) =>
+                      prev === "uncategorized" ? ALL_CATS_SLUG : "uncategorized"
+                    )
+                  }
+                  className={[
+                    "inline-flex items-center gap-1.5 rounded-2xl border px-3 py-1 text-xs font-medium transition-colors cursor-pointer",
+                    categoryFilter === "uncategorized"
+                      ? "border-amber-400 bg-amber-500/20 text-amber-200"
+                      : "border-amber-500/40 bg-amber-500/10 text-amber-300 hover:bg-amber-500/20",
+                  ].join(" ")}
+                >
+                  <span>❓ Uncategorized</span>
+                  <span className="rounded-full bg-amber-500/20 px-1.5 py-0.5 text-[11px] font-semibold tabular-nums">
+                    {uncategorizedCount}
+                  </span>
+                </button>
+              ) : (
+                <span className="inline-flex items-center gap-1.5 rounded-2xl border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-1 text-xs font-medium text-emerald-300">
+                  <CheckCircle2 className="h-3.5 w-3.5" />
+                  All categorized
+                </span>
+              )}
+            </div>
+
+            {isFiltered && (
+              <div className="flex flex-wrap items-center gap-2.5 text-xs text-slate-300">
+                <span>
+                  Showing{" "}
+                  <strong className="text-white">
+                    {filteredWithdrawals.length}
+                  </strong>{" "}
+                  of {withdrawals.length}
+                  {" · "}
+                  <strong className="text-rose-300">
+                    {money(filteredTotal)}
+                  </strong>
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setCategoryFilter(ALL_CATS_SLUG)}
+                  className="inline-flex items-center gap-1 rounded-xl border border-slate-700 bg-slate-800 px-2.5 py-1 text-xs text-slate-200 hover:bg-slate-700 cursor-pointer"
+                >
+                  <X className="h-3 w-3" />
+                  Clear
+                </button>
+              </div>
+            )}
+          </div>
+        )}
+
         {/* Withdrawals grouped by date */}
         <div className="rounded-2xl border border-slate-700 divide-y divide-slate-800 overflow-x-auto">
           {groups.length === 0 && (
-            <div className="p-3 text-sm text-slate-400">
-              No withdrawals yet. Add a statement to get started.
+            <div className="p-4 text-sm text-slate-400 flex flex-wrap items-center justify-between gap-2">
+              {withdrawals.length === 0 ? (
+                <span>No withdrawals yet. Add a statement to get started.</span>
+              ) : (
+                <>
+                  <span>
+                    No withdrawals in &ldquo;{activeFilterLabel}&rdquo; for this
+                    statement.
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setCategoryFilter(ALL_CATS_SLUG)}
+                    className="rounded-xl border border-cyan-500/40 bg-cyan-500/10 px-3 py-1 text-xs font-medium text-cyan-200 hover:bg-cyan-500/20 cursor-pointer"
+                  >
+                    Show all categories
+                  </button>
+                </>
+              )}
             </div>
           )}
 
@@ -898,6 +1062,16 @@ export default function ReconcilerPage() {
         onClose={() => setWipeOpen(false)}
         onRemoveCompletely={handleRemoveCompletely}
         onReimportFresh={handleReimportFresh}
+      />
+
+      <CategoryRulesManager
+        open={openRulesMgr}
+        onClose={() => {
+          setOpenRulesMgr(false);
+          if (currentIdRef.current) {
+            onSwitchStatement(currentIdRef.current);
+          }
+        }}
       />
 
       <ImportStatementWizard

@@ -18,9 +18,20 @@ import {
 } from "@/lib/statements";
 import { readCatRules, applyCategoryRulesTo } from "@/lib/categoryRules";
 import { applyAlias } from "@/lib/aliases";
+import { CLOUD_SYNC_EVENT } from "@/lib/householdSync";
 import { useSelectedStatementId } from "@/lib/useClientSearchParams";
 import { useSyncSelectedStatement } from "@/lib/useSyncSelectedStatement";
 import { catToSlug } from "@/lib/slug";
+import SpendDonutChart, {
+  type DonutDatum,
+} from "@/components/charts/SpendDonutChart";
+import CategoryHeatmap, {
+  type HeatmapMonth,
+} from "@/components/charts/CategoryHeatmap";
+import {
+  colorForCategory,
+  isTransferOrDebtCategory,
+} from "@/components/charts/chartColors";
 
 import {
   ShoppingCart,
@@ -37,6 +48,9 @@ import {
   Store,
   Sparkles,
   Pencil,
+  LayoutGrid,
+  PieChart as PieChartIcon,
+  Grid3X3,
 } from "lucide-react";
 
 import { prettyDesc } from "@/lib/txEnrich";
@@ -256,6 +270,34 @@ export default function ClientCategories() {
 
   const selectedFromUrl = useSelectedStatementId();
   const [effectiveId, setEffectiveId] = React.useState<string>("");
+  const [syncTick, setSyncTick] = React.useState(0);
+  const [viewMode, setViewMode] = React.useState<"cards" | "pie" | "heatmap">(
+    "cards"
+  );
+  const [excludeTransfers, setExcludeTransfers] = React.useState(false);
+
+  React.useEffect(() => {
+    try {
+      const saved = localStorage.getItem("forevian.categories.viewMode.v1");
+      if (saved === "cards" || saved === "pie" || saved === "heatmap") {
+        setViewMode(saved);
+      }
+    } catch {}
+  }, []);
+
+  const changeViewMode = (mode: "cards" | "pie" | "heatmap") => {
+    setViewMode(mode);
+    try {
+      localStorage.setItem("forevian.categories.viewMode.v1", mode);
+    } catch {}
+  };
+
+  React.useEffect(() => {
+    if (isDemo) return;
+    const onSync = () => setSyncTick((t) => t + 1);
+    window.addEventListener(CLOUD_SYNC_EVENT, onSync);
+    return () => window.removeEventListener(CLOUD_SYNC_EVENT, onSync);
+  }, [isDemo]);
 
   // inputs for compute/consistency (some cards may use balances later)
   const { setInputs } = useReconcilerSelectors();
@@ -280,7 +322,7 @@ export default function ClientCategories() {
       router.replace(u.pathname + "?" + u.searchParams.toString());
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [selectedFromUrl, isDemo]);
+  }, [selectedFromUrl, isDemo, syncTick]);
 
   // ensure inputs reflect selected statement (if needed elsewhere)
   React.useEffect(() => {
@@ -305,7 +347,8 @@ export default function ClientCategories() {
         month: s.stmtMonth,
       }))
       .sort((a, b) => a.year - b.year || a.month - b.month);
-  }, [effectiveId]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [effectiveId, syncTick]);
 
   // categories from provider
   const { categories = [] } = useCategories() as { categories: Category[] };
@@ -319,7 +362,8 @@ export default function ClientCategories() {
     return period === "YTD"
       ? buildRowsForYTD(effectiveId)
       : buildRowsForCurrent(effectiveId);
-  }, [effectiveId, period]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [effectiveId, period, syncTick]);
 
   // previous rows for trend (previous existing statement)
   const prevRows = React.useMemo(() => {
@@ -327,14 +371,16 @@ export default function ClientCategories() {
     const prevId = prevStatementId(effectiveId);
     if (!prevId) return [] as any[];
     return buildRowsForCurrent(prevId);
-  }, [period, effectiveId]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [period, effectiveId, syncTick]);
 
   // selected statement meta for chip
   const viewMeta = React.useMemo(() => {
     if (!effectiveId) return undefined;
     const idx = readIndex();
     return idx[effectiveId];
-  }, [effectiveId]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [effectiveId, syncTick]);
 
   // Build totals by category (aligned to provider categories via slug/name)
   const catCards = React.useMemo(() => {
@@ -387,10 +433,81 @@ export default function ClientCategories() {
       .sort((a, b) => b.total - a.total);
   }, [categories, viewRows, prevRows]);
 
-  const grandTotal = React.useMemo(
-    () => catCards.reduce((s, c) => s + c.total, 0),
-    [catCards]
+  const visibleCatCards = React.useMemo(
+    () =>
+      excludeTransfers
+        ? catCards.filter(({ cat }) => !isTransferOrDebtCategory(cat.name))
+        : catCards,
+    [catCards, excludeTransfers]
   );
+
+  const grandTotal = React.useMemo(
+    () => visibleCatCards.reduce((s, c) => s + c.total, 0),
+    [visibleCatCards]
+  );
+
+  const donutData = React.useMemo<DonutDatum[]>(() => {
+    return visibleCatCards
+      .filter((c) => c.total > 0)
+      .map(({ cat, total }, idx) => ({
+        name: cat.name,
+        value: +total.toFixed(2),
+        color: colorForCategory(cat.name, idx),
+        href: `/dashboard/category/${encodeURIComponent(catToSlug(cat.name))}${
+          effectiveId ? `?statement=${encodeURIComponent(effectiveId)}` : ""
+        }`,
+      }));
+  }, [visibleCatCards, effectiveId]);
+
+  // Full-year monthly breakdown for Heatmap view
+  const heatmapData = React.useMemo(() => {
+    const idx = readIndex();
+    const cur = effectiveId ? idx[effectiveId] : undefined;
+    const targetYear = cur?.stmtYear;
+    const rules = readCatRules();
+
+    const yearStmts = Object.values(idx)
+      .filter(
+        (s) =>
+          s && hasData(s) && (targetYear ? s.stmtYear === targetYear : true)
+      )
+      .sort((a, b) => a.stmtYear - b.stmtYear || a.stmtMonth - b.stmtMonth);
+
+    const catSet = new Set<string>();
+    const months: HeatmapMonth[] = yearStmts.map((s) => {
+      const applied = applyCategoryRulesTo(
+        rules,
+        Array.isArray(s.cachedTx) ? s.cachedTx : [],
+        applyAlias
+      );
+      const spendByCategory: Record<string, number> = {};
+      for (const r of applied) {
+        const amt = Number(r.amount ?? 0);
+        if (amt >= 0) continue;
+        const cat = catNameOf(r as Tx);
+        if (excludeTransfers && isTransferOrDebtCategory(cat)) continue;
+        spendByCategory[cat] = (spendByCategory[cat] ?? 0) + Math.abs(amt);
+        catSet.add(cat);
+      }
+      const d = new Date(s.stmtYear, (s.stmtMonth || 1) - 1, 1);
+      return {
+        id: s.id,
+        shortLabel: d.toLocaleString(undefined, { month: "short" }),
+        fullLabel: d.toLocaleString(undefined, {
+          month: "long",
+          year: "numeric",
+        }),
+        spendByCategory,
+      };
+    });
+
+    return {
+      year: targetYear,
+      months,
+      categories: Array.from(catSet),
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [effectiveId, excludeTransfers, syncTick]);
 
   // key for dialog to re-mount cleanly after structure changes
   const mgrKey = React.useMemo(
@@ -501,68 +618,168 @@ export default function ClientCategories() {
               )}
             </div>
           </div>
+          {/* View mode + True Spend filter bar */}
+          <div className="w-full flex flex-wrap items-center justify-between gap-2 pt-1">
+            <div
+              className="inline-flex rounded-xl border border-slate-700 bg-slate-900 p-0.5 text-xs"
+              role="group"
+              aria-label="Categories view mode"
+            >
+              <button
+                type="button"
+                onClick={() => changeViewMode("cards")}
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg transition-colors cursor-pointer ${
+                  viewMode === "cards"
+                    ? "bg-cyan-500 text-slate-950 font-semibold"
+                    : "text-slate-300 hover:text-white"
+                }`}
+              >
+                <LayoutGrid className="h-3.5 w-3.5" />
+                Cards
+              </button>
+              <button
+                type="button"
+                onClick={() => changeViewMode("pie")}
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg transition-colors cursor-pointer ${
+                  viewMode === "pie"
+                    ? "bg-cyan-500 text-slate-950 font-semibold"
+                    : "text-slate-300 hover:text-white"
+                }`}
+              >
+                <PieChartIcon className="h-3.5 w-3.5" />
+                Pie Chart
+              </button>
+              <button
+                type="button"
+                onClick={() => changeViewMode("heatmap")}
+                className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg transition-colors cursor-pointer ${
+                  viewMode === "heatmap"
+                    ? "bg-cyan-500 text-slate-950 font-semibold"
+                    : "text-slate-300 hover:text-white"
+                }`}
+              >
+                <Grid3X3 className="h-3.5 w-3.5" />
+                Heatmap
+              </button>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-3">
+              <span className="text-xs text-slate-400">
+                Total shown:{" "}
+                <strong className="text-white tabular-nums">
+                  {money(grandTotal)}
+                </strong>
+              </span>
+              <button
+                type="button"
+                onClick={() => setExcludeTransfers((v) => !v)}
+                className={`rounded-xl border px-3 py-1 text-xs transition-colors cursor-pointer ${
+                  excludeTransfers
+                    ? "border-cyan-500/60 bg-cyan-500/15 text-cyan-200 font-medium"
+                    : "border-slate-700 bg-slate-900 text-slate-300 hover:bg-slate-800"
+                }`}
+              >
+                {excludeTransfers
+                  ? "True Spend Only (No Transfers/Debt)"
+                  : "Exclude Transfers & Debt"}
+              </button>
+            </div>
+          </div>
         </div>
 
+        {/* Pie Chart View */}
+        {viewMode === "pie" && (
+          <SpendDonutChart
+            title={`Category Spend Share · ${
+              viewMeta
+                ? period === "CURRENT"
+                  ? viewMeta.label
+                  : `YTD ${viewMeta.stmtYear}`
+                : period
+            }`}
+            subtitle="Hover a slice or legend item to highlight · Click any category to drill into transactions"
+            data={donutData}
+            maxSlices={12}
+            height={340}
+          />
+        )}
+
+        {/* Heatmap View */}
+        {viewMode === "heatmap" && (
+          <CategoryHeatmap
+            title={`${heatmapData.year ?? ""} Category × Month Heatmap`}
+            subtitle={
+              excludeTransfers
+                ? "True spend across imported months (excludes Transfers, Debt & Cash Back)"
+                : "All category outflows across imported months · Click any cell to inspect"
+            }
+            months={heatmapData.months}
+            categories={heatmapData.categories}
+            basePath={isDemo ? "/demo" : ""}
+          />
+        )}
+
         {/* Cards grid */}
-        {catCards.length === 0 ? (
-          <div className="rounded-2xl border border-slate-700 bg-slate-900 p-6 text-sm text-slate-400">
-            No transactions for this scope.
-          </div>
-        ) : (
-          <ul className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-3 sm:gap-4">
-            {catCards.map(({ cat, total, trend }) => {
-              const pct = grandTotal
-                ? Math.round((total / grandTotal) * 100)
-                : 0;
-              const accent = accentFor(cat.name);
-              const slug = catToSlug(cat.name);
+        {viewMode === "cards" &&
+          (visibleCatCards.length === 0 ? (
+            <div className="rounded-2xl border border-slate-700 bg-slate-900 p-6 text-sm text-slate-400">
+              No transactions for this scope.
+            </div>
+          ) : (
+            <ul className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-3 sm:gap-4">
+              {visibleCatCards.map(({ cat, total, trend }) => {
+                const pct = grandTotal
+                  ? Math.round((total / grandTotal) * 100)
+                  : 0;
+                const accent = accentFor(cat.name);
+                const slug = catToSlug(cat.name);
 
-              const href = `/dashboard/category/${encodeURIComponent(slug)}${
-                effectiveId
-                  ? `?statement=${encodeURIComponent(effectiveId)}`
-                  : ""
-              }`;
+                const href = `/dashboard/category/${encodeURIComponent(slug)}${
+                  effectiveId
+                    ? `?statement=${encodeURIComponent(effectiveId)}`
+                    : ""
+                }`;
 
-              return (
-                <li key={cat.name} className="group">
-                  <Link href={href} className="block focus:outline-none">
-                    <div
-                      className={`relative rounded-2xl border bg-slate-900 border-l-4 p-4
+                return (
+                  <li key={cat.name} className="group">
+                    <Link href={href} className="block focus:outline-none">
+                      <div
+                        className={`relative rounded-2xl border bg-slate-900 border-l-4 p-4
                         transition-transform duration-150 will-change-transform
                         group-hover:-translate-y-0.5 group-hover:shadow-lg
                         bg-gradient-to-br ${accent}`}
-                    >
-                      <div className="flex items-center gap-3">
-                        <div className="h-14 w-14 rounded-xl bg-slate-950/60 border border-slate-700 flex items-center justify-center shrink-0">
-                          {iconFor(cat.name)}
-                        </div>
-                        <div className="flex-1 min-w-0">
-                          <div className="text-base font-semibold text-white truncate">
-                            {cat.name}
+                      >
+                        <div className="flex items-center gap-3">
+                          <div className="h-14 w-14 rounded-xl bg-slate-950/60 border border-slate-700 flex items-center justify-center shrink-0">
+                            {iconFor(cat.name)}
                           </div>
-                          <div className="text-xs text-slate-300">
-                            {pct}% of spend
+                          <div className="flex-1 min-w-0">
+                            <div className="text-base font-semibold text-white truncate">
+                              {cat.name}
+                            </div>
+                            <div className="text-xs text-slate-300">
+                              {pct}% of spend
+                            </div>
                           </div>
                         </div>
-                      </div>
 
-                      <div className="mt-3 flex items-center justify-between">
-                        <div className="text-lg sm:text-xl font-semibold">
-                          {money(total)}
+                        <div className="mt-3 flex items-center justify-between">
+                          <div className="text-lg sm:text-xl font-semibold">
+                            {money(total)}
+                          </div>
+                          <TrendPill
+                            dir={trend.dir}
+                            pct={trend.pct}
+                            deltaMoney={money(Math.abs(trend.delta))}
+                          />
                         </div>
-                        <TrendPill
-                          dir={trend.dir}
-                          pct={trend.pct}
-                          deltaMoney={money(Math.abs(trend.delta))}
-                        />
                       </div>
-                    </div>
-                  </Link>
-                </li>
-              );
-            })}
-          </ul>
-        )}
+                    </Link>
+                  </li>
+                );
+              })}
+            </ul>
+          ))}
       </div>
 
       {openMgr && (

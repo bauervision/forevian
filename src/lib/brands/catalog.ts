@@ -55,6 +55,8 @@ export const BRAND_MAP: Record<string, string[]> = {
     "wawa",
     "pilot",
     "7 eleven",
+    "7-11",
+    "7 11",
     "circle k",
   ],
 

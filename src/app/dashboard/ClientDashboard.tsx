@@ -28,7 +28,27 @@ import { applyCategoryRulesTo, readCatRules } from "@/lib/categoryRules";
 import { applyAlias } from "@/lib/aliases";
 import { catToSlug } from "@/lib/slug";
 import { iconForCategory } from "@/lib/icons";
-import { User, User2, HelpCircle } from "lucide-react";
+import {
+  User,
+  User2,
+  Users,
+  HelpCircle,
+  LayoutGrid,
+  PieChart as PieChartIcon,
+  Columns2,
+} from "lucide-react";
+import SpendDonutChart, {
+  type DonutDatum,
+} from "@/components/charts/SpendDonutChart";
+import {
+  MonthlyCashFlowChart,
+  type CashFlowMonthRow,
+} from "@/components/charts/TrendCharts";
+import {
+  colorForCategory,
+  colorForSpender,
+  isTransferOrDebtCategory,
+} from "@/components/charts/chartColors";
 
 import {
   isBurnEligibleBase,
@@ -56,17 +76,21 @@ const money = (n: number) => USD.format(n);
 
 const spenderAccent = (who: string) => {
   const w = (who || "").toLowerCase();
-  if (w === "husband" || w === "mike")
+  if (w === "husband" || w === "mike" || w === "me")
     return "from-sky-600/20 to-sky-500/5 border-sky-500";
   if (w === "wife" || w === "beth")
     return "from-fuchsia-600/20 to-fuchsia-500/5 border-fuchsia-500";
+  if (w === "joint")
+    return "from-emerald-600/20 to-emerald-500/5 border-emerald-500";
   return "from-slate-600/20 to-slate-500/5 border-slate-500";
 };
 
 const spenderIcon = (who: string, className = "h-6 w-6") => {
   const w = (who || "").toLowerCase();
-  if (w === "husband" || w === "mike") return <User className={className} />;
+  if (w === "husband" || w === "mike" || w === "me")
+    return <User className={className} />;
   if (w === "wife" || w === "beth") return <User2 className={className} />;
+  if (w === "joint") return <Users className={className} />;
   return <HelpCircle className={className} />;
 };
 
@@ -236,6 +260,27 @@ export default function ClientDashboard() {
   }, [effectiveId, syncTick]); // light refresh after selection or cloud sync
 
   const [period, setPeriod] = React.useState<Period>("CURRENT");
+  const [viewMode, setViewMode] = React.useState<"cards" | "charts" | "both">(
+    "both"
+  );
+  const [excludeTransfersInCharts, setExcludeTransfersInCharts] =
+    React.useState(true);
+
+  React.useEffect(() => {
+    try {
+      const saved = localStorage.getItem("forevian.dashboard.viewMode.v1");
+      if (saved === "cards" || saved === "charts" || saved === "both") {
+        setViewMode(saved);
+      }
+    } catch {}
+  }, []);
+
+  const changeViewMode = (mode: "cards" | "charts" | "both") => {
+    setViewMode(mode);
+    try {
+      localStorage.setItem("forevian.dashboard.viewMode.v1", mode);
+    } catch {}
+  };
 
   const viewRows = React.useMemo(() => {
     if (!effectiveId) return [] as any[];
@@ -247,15 +292,16 @@ export default function ClientDashboard() {
 
   // True Spend excludes Transfers, Debt, Cash Back
   const trueSpend = React.useMemo(() => {
-    const EXCLUDE = new Set(["Transfers", "Debt", "Cash Back"]);
     return viewRows
       .filter((r) => r.amount < 0)
-      .filter(
-        (r) =>
-          !EXCLUDE.has(
-            (r.categoryOverride ?? r.category ?? "Uncategorized").trim()
-          )
-      )
+      .filter((r) => {
+        const cat = (
+          r.categoryOverride ??
+          r.category ??
+          "Uncategorized"
+        ).trim();
+        return !isTransferOrDebtCategory(cat);
+      })
       .reduce((s, r) => s + Math.abs(r.amount), 0);
   }, [viewRows]);
 
@@ -294,17 +340,96 @@ export default function ClientDashboard() {
     return map;
   }, [viewRows, CARD_TO_SPENDER]);
 
-  const topCats = React.useMemo(() => {
+  const allCats = React.useMemo(() => {
     const m: Record<string, number> = {};
     for (const r of viewRows) {
       if (r.amount >= 0) continue;
       const cat = (r.categoryOverride ?? r.category ?? "Uncategorized").trim();
       m[cat] = (m[cat] ?? 0) + Math.abs(r.amount);
     }
-    return Object.entries(m)
-      .sort((a, b) => b[1] - a[1])
-      .slice(0, 10);
+    return Object.entries(m).sort((a, b) => b[1] - a[1]);
   }, [viewRows]);
+
+  const topCats = React.useMemo(() => allCats.slice(0, 10), [allCats]);
+
+  const categoryDonutData = React.useMemo<DonutDatum[]>(() => {
+    return allCats
+      .filter(([cat]) =>
+        excludeTransfersInCharts ? !isTransferOrDebtCategory(cat) : true
+      )
+      .map(([cat, amt], idx) => ({
+        name: cat,
+        value: +amt.toFixed(2),
+        color: colorForCategory(cat, idx),
+        href: `${base}/dashboard/category/${encodeURIComponent(catToSlug(cat))}${
+          effectiveId ? `?statement=${effectiveId}` : ""
+        }`,
+      }));
+  }, [allCats, excludeTransfersInCharts, base, effectiveId]);
+
+  const spenderDonutData = React.useMemo<DonutDatum[]>(() => {
+    return Object.entries(bySpender)
+      .sort((a, b) => b[1] - a[1])
+      .map(([who, amt], idx) => ({
+        name: who,
+        value: +amt.toFixed(2),
+        color: colorForSpender(who, idx),
+        href: `${base}/dashboard/spender/${encodeURIComponent(slugSpender(who))}${
+          !isDemo && effectiveId ? `?statement=${effectiveId}` : ""
+        }`,
+      }));
+  }, [bySpender, base, isDemo, effectiveId]);
+
+  // Monthly cash flow for the selected statement's year (for Charts view)
+  const monthlyCashFlow = React.useMemo<CashFlowMonthRow[]>(() => {
+    if (!effectiveId) return [];
+    const idx = readIndex();
+    const cur = idx[effectiveId];
+    if (!cur) return [];
+    const rules = readCatRules();
+    const yearStmts = Object.values(idx)
+      .filter((s) => s && s.stmtYear === cur.stmtYear && hasData(s))
+      .sort((a, b) => a.stmtMonth - b.stmtMonth);
+
+    return yearStmts.map((s) => {
+      const rows = applyCategoryRulesTo(
+        rules,
+        Array.isArray(s.cachedTx) ? s.cachedTx : [],
+        applyAlias
+      );
+      let deposits = 0;
+      let trueSpendMo = 0;
+      let transfersAndDebt = 0;
+      for (const r of rows) {
+        const amt = Number(r.amount ?? 0);
+        if (amt > 0) {
+          deposits += amt;
+        } else if (amt < 0) {
+          const cat = (
+            r.categoryOverride ??
+            r.category ??
+            "Uncategorized"
+          ).trim();
+          if (isTransferOrDebtCategory(cat)) {
+            transfersAndDebt += Math.abs(amt);
+          } else {
+            trueSpendMo += Math.abs(amt);
+          }
+        }
+      }
+      const d = new Date(s.stmtYear, (s.stmtMonth || 1) - 1, 1);
+      const monthLabel = d.toLocaleString(undefined, { month: "short" });
+      return {
+        monthKey: s.id,
+        monthLabel,
+        deposits: +deposits.toFixed(2),
+        trueSpend: +trueSpendMo.toFixed(2),
+        transfersAndDebt: +transfersAndDebt.toFixed(2),
+        net: +(deposits - trueSpendMo - transfersAndDebt).toFixed(2),
+      };
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [effectiveId, syncTick]);
 
   const totals = React.useMemo(
     () =>
@@ -331,14 +456,14 @@ export default function ClientDashboard() {
     return periodDays ? (totals.income ?? 0) / periodDays : 0;
   }, [totals.income, periodDays]);
 
-  // Helper used below
+  // Helper aligned with bySpender so Joint/Me/Beth burn matches cards
   const whoForRow = React.useCallback(
     (r: any): string => {
-      const explicit = (r.user || "").trim();
-      if (explicit) return explicit;
       const last4 = typeof r.cardLast4 === "string" ? r.cardLast4 : undefined;
       if (last4 && CARD_TO_SPENDER[last4]) return CARD_TO_SPENDER[last4];
-      return "Unknown"; // keep aligned with spender pages
+      const explicit = (r.user || "").trim();
+      if (explicit && explicit !== "Unknown") return explicit;
+      return "Joint";
     },
     [CARD_TO_SPENDER]
   );
@@ -389,29 +514,77 @@ export default function ClientDashboard() {
             />
           )}
 
-          <div className="ml-auto flex flex-wrap items-center gap-2">
-            <span className="text-sm">Period:</span>
-            <div className="inline-flex rounded-lg border border-slate-700 overflow-hidden">
+          <div className="ml-auto flex flex-wrap items-center gap-3">
+            {/* View mode switcher */}
+            <div
+              className="inline-flex rounded-xl border border-slate-700 bg-slate-900 p-0.5 text-xs"
+              role="group"
+              aria-label="Dashboard view mode"
+            >
               <button
-                className={`px-3 py-1 text-sm ${
-                  period === "CURRENT"
-                    ? "bg-emerald-600 text-white"
-                    : "hover:bg-slate-900"
+                type="button"
+                onClick={() => changeViewMode("cards")}
+                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg transition-colors cursor-pointer ${
+                  viewMode === "cards"
+                    ? "bg-cyan-500 text-slate-950 font-semibold"
+                    : "text-slate-300 hover:text-white"
                 }`}
-                onClick={() => setPeriod("CURRENT")}
               >
-                Current
+                <LayoutGrid className="h-3.5 w-3.5" />
+                Cards
               </button>
               <button
-                className={`px-3 py-1 text-sm ${
-                  period === "YTD"
-                    ? "bg-emerald-600 text-white"
-                    : "hover:bg-slate-900"
+                type="button"
+                onClick={() => changeViewMode("charts")}
+                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg transition-colors cursor-pointer ${
+                  viewMode === "charts"
+                    ? "bg-cyan-500 text-slate-950 font-semibold"
+                    : "text-slate-300 hover:text-white"
                 }`}
-                onClick={() => setPeriod("YTD")}
               >
-                YTD
+                <PieChartIcon className="h-3.5 w-3.5" />
+                Charts
               </button>
+              <button
+                type="button"
+                onClick={() => changeViewMode("both")}
+                className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg transition-colors cursor-pointer ${
+                  viewMode === "both"
+                    ? "bg-cyan-500 text-slate-950 font-semibold"
+                    : "text-slate-300 hover:text-white"
+                }`}
+              >
+                <Columns2 className="h-3.5 w-3.5" />
+                Both
+              </button>
+            </div>
+
+            <div className="flex items-center gap-2">
+              <span className="text-sm text-slate-300">Period:</span>
+              <div className="inline-flex rounded-lg border border-slate-700 overflow-hidden">
+                <button
+                  type="button"
+                  className={`px-3 py-1 text-sm cursor-pointer ${
+                    period === "CURRENT"
+                      ? "bg-emerald-600 text-white"
+                      : "hover:bg-slate-900"
+                  }`}
+                  onClick={() => setPeriod("CURRENT")}
+                >
+                  Current
+                </button>
+                <button
+                  type="button"
+                  className={`px-3 py-1 text-sm cursor-pointer ${
+                    period === "YTD"
+                      ? "bg-emerald-600 text-white"
+                      : "hover:bg-slate-900"
+                  }`}
+                  onClick={() => setPeriod("YTD")}
+                >
+                  YTD
+                </button>
+              </div>
             </div>
           </div>
         </div>
@@ -425,8 +598,9 @@ export default function ClientDashboard() {
           />
           <KpiCard
             label="Net"
-            value={money(totals.income - totals.expense)}
-            accent={totals.income - totals.expense >= 0 ? "green" : "red"}
+            value={money(totals.net)}
+            accent={totals.net >= 0 ? "green" : "red"}
+            hint="Deposits minus all outflows"
           />
           <KpiCard
             label="True Spend"
@@ -437,111 +611,180 @@ export default function ClientDashboard() {
           <KpiCard label="Cash Back" value={money(cashBack)} accent="green" />
         </section>
 
-        {/* Spend by Spender */}
-        <section className="rounded-2xl border border-slate-700 bg-slate-900 p-4">
-          <h3 className="font-semibold mb-2">Spend by Spender</h3>
+        {/* Interactive Charts Section */}
+        {(viewMode === "charts" || viewMode === "both") && (
+          <div className="space-y-4">
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+              <div className="lg:col-span-7">
+                <SpendDonutChart
+                  title="Spending by Category"
+                  subtitle={
+                    excludeTransfersInCharts
+                      ? "True spend only (excludes Transfers, Debt & Cash Back)"
+                      : "All expense categories including Transfers & Debt"
+                  }
+                  data={categoryDonutData}
+                  maxSlices={10}
+                  headerRight={
+                    <button
+                      type="button"
+                      onClick={() => setExcludeTransfersInCharts((v) => !v)}
+                      className={`rounded-xl border px-2.5 py-1 text-xs transition-colors cursor-pointer ${
+                        excludeTransfersInCharts
+                          ? "border-cyan-500/60 bg-cyan-500/15 text-cyan-200"
+                          : "border-slate-700 bg-slate-950/60 text-slate-300 hover:bg-slate-800"
+                      }`}
+                    >
+                      {excludeTransfersInCharts
+                        ? "True Spend"
+                        : "Include Transfers"}
+                    </button>
+                  }
+                />
+              </div>
 
-          {Object.keys(bySpender).length === 0 ? (
-            <div className="text-sm text-slate-400">
-              No spenders in this scope.
+              <div className="lg:col-span-5">
+                <SpendDonutChart
+                  title="Spend by Spender"
+                  subtitle="Share of outflows by card / account holder"
+                  data={spenderDonutData}
+                  maxSlices={6}
+                />
+              </div>
             </div>
-          ) : (
-            <ul className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 sm:gap-4">
-              {Object.entries(bySpender)
-                .sort((a, b) => b[1] - a[1])
-                .map(([who, amt]) => {
-                  const accent = spenderAccent(who);
-                  const href = `${base}/dashboard/spender/${encodeURIComponent(
-                    slugSpender(who)
-                  )}${
-                    !isDemo && effectiveId ? `?statement=${effectiveId}` : ""
-                  }`;
-                  return (
-                    <li key={who} className="group">
-                      <Link href={href} className="block focus:outline-none">
-                        <div
-                          className={`relative rounded-2xl border bg-slate-900 border-l-4 p-4
+
+            {monthlyCashFlow.length > 1 && (
+              <section className="rounded-2xl border border-slate-700/90 bg-slate-900/90 p-4 sm:p-5">
+                <div className="mb-3">
+                  <h3 className="text-base font-semibold text-white">
+                    {viewMeta?.stmtYear ?? ""} Monthly Cash Flow
+                  </h3>
+                  <p className="text-xs text-slate-400 mt-0.5">
+                    Deposits vs. True Spend vs. Transfers &amp; Debt across
+                    imported months
+                  </p>
+                </div>
+                <MonthlyCashFlowChart data={monthlyCashFlow} height={280} />
+              </section>
+            )}
+          </div>
+        )}
+
+        {/* Original Cards View */}
+        {(viewMode === "cards" || viewMode === "both") && (
+          <>
+            {/* Spend by Spender */}
+            <section className="rounded-2xl border border-slate-700 bg-slate-900 p-4">
+              <h3 className="font-semibold mb-2">Spend by Spender</h3>
+
+              {Object.keys(bySpender).length === 0 ? (
+                <div className="text-sm text-slate-400">
+                  No spenders in this scope.
+                </div>
+              ) : (
+                <ul className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 sm:gap-4">
+                  {Object.entries(bySpender)
+                    .sort((a, b) => b[1] - a[1])
+                    .map(([who, amt]) => {
+                      const accent = spenderAccent(who);
+                      const href = `${base}/dashboard/spender/${encodeURIComponent(
+                        slugSpender(who)
+                      )}${
+                        !isDemo && effectiveId
+                          ? `?statement=${effectiveId}`
+                          : ""
+                      }`;
+                      return (
+                        <li key={who} className="group">
+                          <Link
+                            href={href}
+                            className="block focus:outline-none"
+                          >
+                            <div
+                              className={`relative rounded-2xl border bg-slate-900 border-l-4 p-4
                     transition-transform duration-150 will-change-transform
                     group-hover:-translate-y-0.5 group-hover:shadow-lg
                     bg-gradient-to-br ${accent}`}
-                        >
-                          <div className="flex items-center gap-3">
-                            <div className="h-14 w-14 rounded-xl bg-slate-950/60 border border-slate-700 flex items-center justify-center shrink-0">
-                              {spenderIcon(who)}
-                            </div>
-                            <div className="min-w-0">
-                              <div className="text-base font-semibold text-white truncate">
-                                {who}
-                              </div>
-                              <div className="text-lg sm:text-xl font-semibold">
-                                {money(amt)}
-                              </div>
+                            >
+                              <div className="flex items-center gap-3">
+                                <div className="h-14 w-14 rounded-xl bg-slate-950/60 border border-slate-700 flex items-center justify-center shrink-0">
+                                  {spenderIcon(who)}
+                                </div>
+                                <div className="min-w-0">
+                                  <div className="text-base font-semibold text-white truncate">
+                                    {who}
+                                  </div>
+                                  <div className="text-lg sm:text-xl font-semibold">
+                                    {money(amt)}
+                                  </div>
 
-                              {/* Daily burn */}
-                              {periodDays > 0 && (
-                                <BurnBadge
-                                  who={who}
-                                  burnPerDay={
-                                    (burnBySpender[who] ?? 0) / periodDays
-                                  }
-                                  incomePerDay={incomePerDay}
-                                />
-                              )}
+                                  {/* Daily burn */}
+                                  {periodDays > 0 && (
+                                    <BurnBadge
+                                      who={who}
+                                      burnPerDay={
+                                        (burnBySpender[who] ?? 0) / periodDays
+                                      }
+                                      incomePerDay={incomePerDay}
+                                    />
+                                  )}
+                                </div>
+                              </div>
                             </div>
-                          </div>
-                        </div>
-                      </Link>
-                    </li>
-                  );
-                })}
-            </ul>
-          )}
-        </section>
+                          </Link>
+                        </li>
+                      );
+                    })}
+                </ul>
+              )}
+            </section>
 
-        {/* Top Categories */}
-        <section>
-          <h3 className="font-semibold mb-2">Top Categories (Expenses)</h3>
-          {topCats.length === 0 ? (
-            <div className="rounded-2xl border border-slate-700 bg-slate-900 p-6 text-sm text-slate-400">
-              No expense categories for this scope.
-            </div>
-          ) : (
-            <ul className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-3 sm:gap-4">
-              {topCats.map(([cat, amt]) => {
-                const accent = accentFor(cat);
-                const href = `${base}/dashboard/category/${encodeURIComponent(
-                  catToSlug(cat)
-                )}${effectiveId ? `?statement=${effectiveId}` : ""}`;
-                return (
-                  <li key={cat} className="group">
-                    <Link href={href} className="block focus:outline-none">
-                      <div
-                        className={`relative rounded-2xl border bg-slate-900 border-l-4 p-4
+            {/* Top Categories */}
+            <section>
+              <h3 className="font-semibold mb-2">Top Categories (Expenses)</h3>
+              {topCats.length === 0 ? (
+                <div className="rounded-2xl border border-slate-700 bg-slate-900 p-6 text-sm text-slate-400">
+                  No expense categories for this scope.
+                </div>
+              ) : (
+                <ul className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 xl:grid-cols-5 gap-3 sm:gap-4">
+                  {topCats.map(([cat, amt]) => {
+                    const accent = accentFor(cat);
+                    const href = `${base}/dashboard/category/${encodeURIComponent(
+                      catToSlug(cat)
+                    )}${effectiveId ? `?statement=${effectiveId}` : ""}`;
+                    return (
+                      <li key={cat} className="group">
+                        <Link href={href} className="block focus:outline-none">
+                          <div
+                            className={`relative rounded-2xl border bg-slate-900 border-l-4 p-4
                   transition-transform duration-150 will-change-transform
                   group-hover:-translate-y-0.5 group-hover:shadow-lg
                   bg-gradient-to-br ${accent}`}
-                      >
-                        <div className="flex items-center gap-3">
-                          <div className="h-14 w-14 rounded-xl bg-slate-950/60 border border-slate-700 flex items-center justify-center shrink-0">
-                            {iconForCategory(cat, "h-6 w-6")}
-                          </div>
-                          <div className="min-w-0">
-                            <div className="text-base font-semibold text-white truncate">
-                              {cat}
+                          >
+                            <div className="flex items-center gap-3">
+                              <div className="h-14 w-14 rounded-xl bg-slate-950/60 border border-slate-700 flex items-center justify-center shrink-0">
+                                {iconForCategory(cat, "h-6 w-6")}
+                              </div>
+                              <div className="min-w-0">
+                                <div className="text-base font-semibold text-white truncate">
+                                  {cat}
+                                </div>
+                                <div className="text-lg sm:text-xl font-semibold">
+                                  {money(amt)}
+                                </div>
+                              </div>
                             </div>
-                            <div className="text-lg sm:text-xl font-semibold">
-                              {money(amt)}
-                            </div>
                           </div>
-                        </div>
-                      </div>
-                    </Link>
-                  </li>
-                );
-              })}
-            </ul>
-          )}
-        </section>
+                        </Link>
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+            </section>
+          </>
+        )}
       </div>
     </ProtectedRoute>
   );

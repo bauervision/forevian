@@ -147,7 +147,9 @@ const pendingWriteVersions = new Map<string, number>();
 const deferredPushes = new Map<string, () => void>();
 
 function hasPendingLocalWrite(key: string): boolean {
-  return timers.has(key) || pendingWriteVersions.has(key);
+  return (
+    timers.has(key) || pendingWriteVersions.has(key) || deferredPushes.has(key)
+  );
 }
 
 function scheduleWrite(key: string, fn: () => Promise<void>, wait = 350) {
